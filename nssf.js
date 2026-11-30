@@ -18,15 +18,17 @@
     ceilingKHR: 1200000,  // ពិដានប្រាក់ខែសម្រាប់គណនា (៛/ខែ)
     floorKHR: 0,          // ប្រាក់ខែអប្បបរមាសម្រាប់គណនា (៛/ខែ) — 0 = មិនកំណត់
     base: 'salary',       // salary = ប្រាក់ខែមូលដ្ឋាន | earned = ប្រាក់តាមវត្តមាន (មុនកាត់)
-    excluded: []          // id បុគ្គលិកដែលមិនចូលរួម ប.ស.ស
+    excluded: [],         // id បុគ្គលិកដែលមិនចូលរួម ប.ស.ស
+    // កម្រិតប្រាក់ឈ្នួលជាប់ភាគទានថ្មី តាមសេចក្តីជូនដំណឹង ប.ស.ស — អនុវត្តចាប់ពីខែ "from" តទៅ (ខែមុនប្រើ ceilingKHR/floorKHR ខាងលើ)
+    newBand: { from: '2026-12', ceilingKHR: 1500000, floorKHR: 600000 }
   };
 
   function loadRules() {
     try {
       const raw = localStorage.getItem(RULES_KEY);
-      if (raw) { const o = JSON.parse(raw); return { ...DEFAULTS, ...o, excluded: Array.isArray(o.excluded) ? o.excluded : [] }; }
+      if (raw) { const o = JSON.parse(raw); return { ...DEFAULTS, ...o, excluded: Array.isArray(o.excluded) ? o.excluded : [], newBand: { ...DEFAULTS.newBand, ...(o.newBand || {}) } }; }
     } catch (e) { /* ignore */ }
-    return { ...DEFAULTS, excluded: [] };
+    return { ...DEFAULTS, excluded: [], newBand: { ...DEFAULTS.newBand } };
   }
   let rules = loadRules();
   function saveRules() { try { localStorage.setItem(RULES_KEY, JSON.stringify(rules)); } catch (e) { /* ignore */ } }
@@ -45,13 +47,23 @@
     return parseFloat(emp.salary) || 0;
   }
 
+  // កម្រិតពិដាន/អប្បបរមា ដែលត្រូវប្រើសម្រាប់ខែនោះ (ខែ ≥ newBand.from → កម្រិតថ្មី · ខែមុននោះ → កម្រិតចាស់)
+  function bandFor(month) {
+    const nb = rules.newBand;
+    if (nb && nb.from && month && month >= nb.from && (nb.ceilingKHR > 0 || nb.floorKHR > 0)) {
+      return { ceiling: nb.ceilingKHR, floor: nb.floorKHR };
+    }
+    return { ceiling: rules.ceilingKHR, floor: rules.floorKHR };
+  }
+
   // គណនា ប.ស.ស សម្រាប់បុគ្គលិកម្នាក់ក្នុងមួយខែ
   function calc(emp, month) {
     const enrolled = !rules.excluded.includes(emp.id);
     const ex = rate();
     const rawKHR = wageUSD(emp, month) * ex;
-    let baseKHR = Math.min(rawKHR, rules.ceilingKHR > 0 ? rules.ceilingKHR : Infinity);
-    if (rules.floorKHR > 0 && rawKHR > 0) baseKHR = Math.max(baseKHR, Math.min(rules.floorKHR, rules.ceilingKHR || Infinity));
+    const band = bandFor(month);
+    let baseKHR = Math.min(rawKHR, band.ceiling > 0 ? band.ceiling : Infinity);
+    if (band.floor > 0 && rawKHR > 0) baseKHR = Math.max(baseKHR, Math.min(band.floor, band.ceiling || Infinity));
     if (!enrolled || rawKHR <= 0) baseKHR = 0;
     const empPct = rules.empPension + rules.empHealth;
     const erPct = rules.erPension + rules.erRisk + rules.erHealth;
@@ -125,6 +137,11 @@
     rules.erHealth = num($('nssfErHealth').value, DEFAULTS.erHealth);
     rules.ceilingKHR = num($('nssfCeiling').value, DEFAULTS.ceilingKHR);
     rules.floorKHR = num($('nssfFloor').value, 0);
+    rules.newBand = {
+      from: $('nssfNewFrom').value || '',
+      ceilingKHR: num($('nssfNewCeiling').value, DEFAULTS.newBand.ceilingKHR),
+      floorKHR: num($('nssfNewFloor').value, 0)
+    };
     rules.base = $('nssfBase').value === 'earned' ? 'earned' : 'salary';
     saveRules();
   }
@@ -136,6 +153,9 @@
     $('nssfErHealth').value = rules.erHealth;
     $('nssfCeiling').value = rules.ceilingKHR;
     $('nssfFloor').value = rules.floorKHR;
+    $('nssfNewFrom').value = (rules.newBand && rules.newBand.from) || '';
+    $('nssfNewCeiling').value = (rules.newBand && rules.newBand.ceilingKHR) || 0;
+    $('nssfNewFloor').value = (rules.newBand && rules.newBand.floorKHR) || 0;
     $('nssfBase').value = rules.base;
     if (!$('nssfMonth').value) $('nssfMonth').value = todayStr().slice(0, 7);
   }
@@ -268,6 +288,12 @@
         <div class="form-group" style="margin:0;"><label>មូលដ្ឋានគណនា</label>
           <select id="nssfBase" style="width:240px;"><option value="salary">ប្រាក់ខែមូលដ្ឋាន (ថេរ)</option><option value="earned">ប្រាក់តាមវត្តមាន (មុនកាត់)</option></select></div>
       </div>
+      <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; margin-top:12px; padding:10px; border:1px dashed var(--border, #cbd5e1); border-radius:10px;">
+        <div class="form-group" style="margin:0;"><label>កម្រិតថ្មី៖ ចាប់ពីខែ</label><input type="month" id="nssfNewFrom" style="width:170px;"></div>
+        <div class="form-group" style="margin:0;"><label>ពិដានថ្មី (៛/ខែ)</label><input type="number" id="nssfNewCeiling" min="0" step="1000" style="width:150px;"></div>
+        <div class="form-group" style="margin:0;"><label>អប្បបរមាថ្មី (៛/ខែ)</label><input type="number" id="nssfNewFloor" min="0" step="1000" style="width:150px;"></div>
+        <div class="scan-hint" style="margin:0;flex:1;min-width:220px;">ខែមុន «ចាប់ពីខែ» ប្រើពិដាន/អប្បបរមាខាងលើ · ខែ «ចាប់ពីខែ» តទៅ ប្រើកម្រិតថ្មី (តាមសេចក្តីជូនដំណឹង ប.ស.ស៖ អប្បបរមា ៦០០ ០០០ ៛ · អតិបរមា ១ ៥០០ ០០០ ៛ ចាប់ពីខែធ្នូ ២០២៦)។</div>
+      </div>
       <p class="scan-hint">*បុគ្គលិកបង់៖ លំនាំដើម សោធននិវត្តន៍ 2% (បានកាត់ពីប្រាក់ខែ)។ និយោជកបង់៖ សោធននិវត្តន៍ 2% + ហានិភ័យការងារ 0.8% + សុខភាព 2.6% (មិនកាត់ពីបុគ្គលិក ជាចំណាយរបស់ក្រុមហ៊ុន)។ ប្រាក់ខែជាប់ ប.ស.ស ត្រូវកំណត់ពិដានតាម ៛ (ប្តូរពី $ តាមអត្រាប្តូរប្រាក់ក្នុង Setting)។ ចុច "បន្ថែម" ដើម្បីបង្កើតធាតុ <strong>"${ITEM_NAME}"</strong> ក្នុងប្រាក់កាត់ខែនោះ ហើយវាចូលក្នុង payslip/ប្រាក់ខែសុទ្ធដោយស្វ័យប្រវត្តិ។ <strong>អត្រានិងពិដានអាចប្រែប្រួលតាមប្រកាស</strong> — សូមផ្ទៀងផ្ទាត់ជាមួយ ប.ស.ស/គណនេយ្យករ មុនប្រើជាផ្លូវការ។</p>
     </div>
 
@@ -291,7 +317,7 @@
   function init() {
     buildTab();
     fillControls();
-    ['nssfEmpPension', 'nssfEmpHealth', 'nssfErPension', 'nssfErRisk', 'nssfErHealth', 'nssfCeiling', 'nssfFloor']
+    ['nssfEmpPension', 'nssfEmpHealth', 'nssfErPension', 'nssfErRisk', 'nssfErHealth', 'nssfCeiling', 'nssfFloor', 'nssfNewFrom', 'nssfNewCeiling', 'nssfNewFloor']
       .forEach(id => $(id).addEventListener('input', () => { readControls(); render(); }));
     $('nssfBase').addEventListener('change', () => { readControls(); render(); });
     $('nssfMonth').addEventListener('change', render);
