@@ -19,6 +19,7 @@
     floorKHR: 0,          // ប្រាក់ខែអប្បបរមាសម្រាប់គណនា (៛/ខែ) — 0 = មិនកំណត់
     base: 'salary',       // salary = ប្រាក់ខែមូលដ្ឋាន | earned = ប្រាក់តាមវត្តមាន (មុនកាត់)
     excluded: [],         // id បុគ្គលិកដែលមិនចូលរួម ប.ស.ស
+    empPaidByCompany: true, // ក្រុមហ៊ុនបង់ជំនួសចំណែកបុគ្គលិក (២%) → មិនកាត់ពីប្រាក់ខែ
     // កម្រិតប្រាក់ឈ្នួលជាប់ភាគទានថ្មី តាមសេចក្តីជូនដំណឹង ប.ស.ស — អនុវត្តចាប់ពីខែ "from" តទៅ (ខែមុនប្រើ ceilingKHR/floorKHR ខាងលើ)
     newBand: { from: '2026-11', ceilingKHR: 1500000, floorKHR: 600000 }
   };
@@ -95,7 +96,7 @@
     const r = calc(emp, month);
     const id = itemId(empId, month);
     const idx = payrollItems.findIndex(x => x.id === id);
-    if (r.empUSD <= 0) {                       // គ្មានអ្វីត្រូវកាត់ → ដកធាតុចាស់ចេញ
+    if (r.empUSD <= 0 || rules.empPaidByCompany) {   // គ្មានអ្វីត្រូវកាត់ / ក្រុមហ៊ុនបង់ជំនួស → ដកធាតុចាស់ចេញ
       if (idx !== -1) { payrollItems.splice(idx, 1); await deletePayrollItemRow(id); }
     } else {
       const item = { id, employeeId: empId, type: 'deduction', name: `${ITEM_NAME} ${month} (${Math.round(r.empKHR).toLocaleString()}៛)`, recurrence: 'variable', month, currency: 'USD', amount: r.empUSD };
@@ -108,6 +109,7 @@
   async function applyAll() {
     const month = $('nssfMonth').value || todayStr().slice(0, 7);
     if (locked(month, 'បញ្ចូល ប.ស.ស')) return;
+    if (rules.empPaidByCompany) { customAlert('ក្រុមហ៊ុនបង់ជំនួសចំណែកបុគ្គលិក (២%) → មិនមានប្រាក់កាត់ពីប្រាក់ខែទេ។ (ប្រសិនបើចង់កាត់ពីបុគ្គលិក សូមដកធីក "ក្រុមហ៊ុនបង់ជំនួស" ខាងលើ)'); return; }
     const targets = employees.filter(e => e.status === 'active' && calc(e, month).empUSD > 0);
     if (!targets.length) { customAlert('មិនមាន ប.ស.ស ត្រូវកាត់ទេ (ពិនិត្យអត្រា និងបុគ្គលិកដែលចូលរួម)'); return; }
     if (!(await customConfirm(`បន្ថែម ប.ស.ស សម្រាប់បុគ្គលិក ${targets.length} នាក់ ក្នុងខែ ${month}? (ធាតុដែលមានស្រាប់នឹងត្រូវអាប់ដេត)`))) return;
@@ -146,6 +148,7 @@
       floorKHR: num($('nssfNewFloor').value, 0)
     };
     rules.base = $('nssfBase').value === 'earned' ? 'earned' : 'salary';
+    rules.empPaidByCompany = !!$('nssfCompanyPays').checked;
     saveRules();
   }
   function fillControls() {
@@ -160,6 +163,7 @@
     $('nssfNewCeiling').value = (rules.newBand && rules.newBand.ceilingKHR) || 0;
     $('nssfNewFloor').value = (rules.newBand && rules.newBand.floorKHR) || 0;
     $('nssfBase').value = rules.base;
+    $('nssfCompanyPays').checked = !!rules.empPaidByCompany;
     if (!$('nssfMonth').value) $('nssfMonth').value = todayStr().slice(0, 7);
   }
 
@@ -176,10 +180,10 @@
     const ex = rate();
     $('nssfStats').innerHTML = `
       <div class="stat-card"><div class="num">${sum.n}</div><div class="label">បុគ្គលិកចូលរួម ប.ស.ស</div></div>
-      <div class="stat-card"><div class="num">$${fmtUSD(sum.emp)}</div><div class="label">បុគ្គលិកបង់សរុប ($)</div></div>
-      <div class="stat-card"><div class="num">${fmtRiel(sum.emp * ex)} ៛</div><div class="label">បុគ្គលិកបង់សរុប (រៀល)</div></div>
+      <div class="stat-card"><div class="num">$${fmtUSD(sum.emp)}</div><div class="label">${rules.empPaidByCompany ? 'ចំណែកបុគ្គលិក (ក្រុមហ៊ុនបង់ជំនួស) ($)' : 'បុគ្គលិកបង់សរុប ($)'}</div></div>
+      <div class="stat-card"><div class="num">${fmtRiel(sum.emp * ex)} ៛</div><div class="label">${rules.empPaidByCompany ? 'ចំណែកបុគ្គលិក (ក្រុមហ៊ុនបង់ជំនួស) (រៀល)' : 'បុគ្គលិកបង់សរុប (រៀល)'}</div></div>
       <div class="stat-card"><div class="num">$${fmtUSD(sum.er)}</div><div class="label">និយោជកបង់សរុប ($)</div></div>
-      <div class="stat-card"><div class="num">$${fmtUSD(sum.emp + sum.er)}</div><div class="label">ត្រូវបង់ ប.ស.ស សរុប ($)</div></div>`;
+      <div class="stat-card"><div class="num">$${fmtUSD(sum.emp + sum.er)}</div><div class="label">${rules.empPaidByCompany ? 'ក្រុមហ៊ុនត្រូវបង់ ប.ស.ស សរុប ($)' : 'ត្រូវបង់ ប.ស.ស សរុប ($)'}</div></div>`;
 
     const empty = $('nssfEmpty');
     if (!rows.length) { body.innerHTML = ''; empty.style.display = 'block'; return; }
@@ -188,7 +192,8 @@
     body.innerHTML = rows.map(({ emp, r }) => {
       const existing = payrollItems.find(p => p.id === itemId(emp.id, month));
       let action;
-      if (!r.enrolled || r.empUSD <= 0) action = existing ? `<button class="danger" data-nssf-rm="${emp.id}">🗑 ដកចេញ</button>` : '-';
+      if (rules.empPaidByCompany) action = existing ? `<button class="danger" data-nssf-rm="${emp.id}" title="ក្រុមហ៊ុនបង់ជំនួស ដូច្នេះមិនគួរកាត់ពីបុគ្គលិកទេ">🗑 ដកចេញ</button>` : '<span class="badge active" title="មិនកាត់ពីប្រាក់ខែ">🏢 ក្រុមហ៊ុនបង់</span>';
+      else if (!r.enrolled || r.empUSD <= 0) action = existing ? `<button class="danger" data-nssf-rm="${emp.id}">🗑 ដកចេញ</button>` : '-';
       else if (existing && Math.abs(existing.amount - r.empUSD) < 0.00005) action = '<span class="badge active">✓ បានបន្ថែមហើយ</span>';
       else action = `<button data-nssf-ap="${emp.id}">${existing ? '🔄 អាប់ដេត' : '➕ បន្ថែមប្រាក់កាត់'}</button>`;
       return `<tr>
@@ -220,7 +225,7 @@
       return { e, r, tax: taxKHRApplied(e.id, month) };
     }).filter(x => x.r.enrolled || x.tax !== null);
   }
-  const REPORT_HEAD = ['#', 'អត្តលេខ', 'ឈ្មោះ', 'តួនាទី', 'ប្រាក់ខែ (៛)', 'ប្រាក់ខែជាប់ ប.ស.ស (៛)', 'បុគ្គលិកបង់ ប.ស.ស (៛)', 'និយោជកបង់ ប.ស.ស (៛)', 'ប.ស.ស សរុប (៛)', 'ពន្ធលើប្រាក់បៀវត្សរ៍ (៛)'];
+  const reportHead = () => ['#', 'អត្តលេខ', 'ឈ្មោះ', 'តួនាទី', 'ប្រាក់ខែ (៛)', 'ប្រាក់ខែជាប់ ប.ស.ស (៛)', rules.empPaidByCompany ? 'ចំណែកបុគ្គលិក (ក្រុមហ៊ុនបង់ជំនួស) (៛)' : 'បុគ្គលិកបង់ ប.ស.ស (៛)', 'និយោជកបង់ ប.ស.ស (៛)', 'ប.ស.ស សរុប (៛)', 'ពន្ធលើប្រាក់បៀវត្សរ៍ (៛)'];
   function reportMatrix(month) {
     const rows = reportRows(month);
     const body = rows.map(({ e, r, tax }, i) => [i + 1, e.username || '', e.name, e.position || '', Math.round(r.rawKHR), Math.round(r.baseKHR), r.empKHR, r.erKHR, r.empKHR + r.erKHR, tax === null ? '' : tax]);
@@ -233,7 +238,7 @@
     const { body, total } = reportMatrix(month);
     if (!body.length) { customAlert('គ្មានទិន្នន័យ ប.ស.ស/ពន្ធ សម្រាប់ខែនេះទេ (សូម "បន្ថែម" ជាមុនសិន)'); return; }
     const q = v => `"${String(v).replace(/"/g, '""')}"`;
-    const csv = '\ufeff' + [REPORT_HEAD, ...body, total].map(r => r.map(q).join(',')).join('\r\n');
+    const csv = '\ufeff' + [reportHead(), ...body, total].map(r => r.map(q).join(',')).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     a.download = `nssf_tax_${month}.csv`;
@@ -250,10 +255,10 @@
     const html = `<div class="page">
       <h1>របាយការណ៍ ប.ស.ស និងពន្ធលើប្រាក់បៀវត្សរ៍</h1>
       <div class="sub">ខែ ${escapeHtml(month)} · អត្រាប្តូរប្រាក់ ${rate().toLocaleString()} ៛/$</div>
-      <table><thead><tr>${REPORT_HEAD.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+      <table><thead><tr>${reportHead().map(h => `<th>${h}</th>`).join('')}</tr></thead>
       <tbody>${body.map(rowHtml).join('')}</tbody>
       <tfoot><tr class="total"><td colspan="4">សរុប</td>${[4, 5, 6, 7, 8, 9].map(i => `<td class="r">${f(total[i])}</td>`).join('')}</tr></tfoot></table>
-      <div style="margin-top:10px;font-size:10px;color:#6b7280;">បោះពុម្ពនៅថ្ងៃទី ${todayStr()} · ពន្ធបង្ហាញតែបុគ្គលិកដែលបាន "កាត់ពន្ធ" រួចក្នុងប្រព័ន្ធ</div>
+      <div style="margin-top:10px;font-size:10px;color:#6b7280;">បោះពុម្ពនៅថ្ងៃទី ${todayStr()} · ពន្ធបង្ហាញតែបុគ្គលិកដែលបាន "កាត់ពន្ធ" រួចក្នុងប្រព័ន្ធ${rules.empPaidByCompany ? ' · ចំណែកបុគ្គលិក ប.ស.ស ក្រុមហ៊ុនបង់ជំនួស (មិនកាត់ពីប្រាក់ខែ)' : ''}</div>
     </div>`;
     openPrintWindow(`ប.ស.ស-ពន្ធ ${month}`, html, true);
   }
@@ -290,6 +295,7 @@
         <div class="form-group" style="margin:0;"><label>ប្រាក់ខែអប្បបរមា (៛/ខែ) — 0 = មិនកំណត់</label><input type="number" id="nssfFloor" min="0" step="1000" style="width:150px;"></div>
         <div class="form-group" style="margin:0;"><label>មូលដ្ឋានគណនា</label>
           <select id="nssfBase" style="width:240px;"><option value="salary">ប្រាក់ខែមូលដ្ឋាន (ថេរ)</option><option value="earned">ប្រាក់តាមវត្តមាន (មុនកាត់)</option></select></div>
+        <label style="display:flex;gap:6px;align-items:center;font-size:.85rem;margin-bottom:6px;"><input type="checkbox" id="nssfCompanyPays"> ក្រុមហ៊ុនបង់ជំនួសចំណែកបុគ្គលិក (មិនកាត់ពីប្រាក់ខែ)</label>
       </div>
       <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; margin-top:12px; padding:10px; border:1px dashed var(--border, #cbd5e1); border-radius:10px;">
         <div class="form-group" style="margin:0;"><label>កម្រិតថ្មី៖ ចាប់ពីខែ</label><input type="month" id="nssfNewFrom" style="width:170px;"></div>
@@ -323,6 +329,7 @@
     ['nssfEmpPension', 'nssfEmpHealth', 'nssfErPension', 'nssfErRisk', 'nssfErHealth', 'nssfCeiling', 'nssfFloor', 'nssfNewFrom', 'nssfNewCeiling', 'nssfNewFloor']
       .forEach(id => $(id).addEventListener('input', () => { readControls(); render(); }));
     $('nssfBase').addEventListener('change', () => { readControls(); render(); });
+    $('nssfCompanyPays').addEventListener('change', () => { readControls(); render(); });
     $('nssfMonth').addEventListener('change', render);
     $('nssfSearch').addEventListener('input', render);
     $('nssfApplyAllBtn').addEventListener('click', applyAll);
