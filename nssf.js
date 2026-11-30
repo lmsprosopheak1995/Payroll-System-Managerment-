@@ -20,13 +20,16 @@
     base: 'salary',       // salary = ប្រាក់ខែមូលដ្ឋាន | earned = ប្រាក់តាមវត្តមាន (មុនកាត់)
     excluded: [],         // id បុគ្គលិកដែលមិនចូលរួម ប.ស.ស
     // កម្រិតប្រាក់ឈ្នួលជាប់ភាគទានថ្មី តាមសេចក្តីជូនដំណឹង ប.ស.ស — អនុវត្តចាប់ពីខែ "from" តទៅ (ខែមុនប្រើ ceilingKHR/floorKHR ខាងលើ)
-    newBand: { from: '2026-12', ceilingKHR: 1500000, floorKHR: 600000 }
+    newBand: { from: '2026-11', ceilingKHR: 1500000, floorKHR: 600000 }
   };
 
   function loadRules() {
     try {
       const raw = localStorage.getItem(RULES_KEY);
-      if (raw) { const o = JSON.parse(raw); return { ...DEFAULTS, ...o, excluded: Array.isArray(o.excluded) ? o.excluded : [], newBand: { ...DEFAULTS.newBand, ...(o.newBand || {}) } }; }
+      if (raw) {
+        const o = JSON.parse(raw);
+        // កែកំណែមុនដែលដាក់ខែ 2026-12 ខុស (សេចក្តីជូនដំណឹង ប.ស.ស៖ ចាប់ពីខែវិច្ឆិកា 2026) — ប្តូរតែបើនៅជាតម្លៃលំនាំដើមដដែល
+        if (o.newBand && o.newBand.from === '2026-12' && o.newBand.ceilingKHR === 1500000 && o.newBand.floorKHR === 600000) o.newBand.from = '2026-11'; return { ...DEFAULTS, ...o, excluded: Array.isArray(o.excluded) ? o.excluded : [], newBand: { ...DEFAULTS.newBand, ...(o.newBand || {}) } }; }
     } catch (e) { /* ignore */ }
     return { ...DEFAULTS, excluded: [], newBand: { ...DEFAULTS.newBand } };
   }
@@ -292,7 +295,7 @@
         <div class="form-group" style="margin:0;"><label>កម្រិតថ្មី៖ ចាប់ពីខែ</label><input type="month" id="nssfNewFrom" style="width:170px;"></div>
         <div class="form-group" style="margin:0;"><label>ពិដានថ្មី (៛/ខែ)</label><input type="number" id="nssfNewCeiling" min="0" step="1000" style="width:150px;"></div>
         <div class="form-group" style="margin:0;"><label>អប្បបរមាថ្មី (៛/ខែ)</label><input type="number" id="nssfNewFloor" min="0" step="1000" style="width:150px;"></div>
-        <div class="scan-hint" style="margin:0;flex:1;min-width:220px;">ខែមុន «ចាប់ពីខែ» ប្រើពិដាន/អប្បបរមាខាងលើ · ខែ «ចាប់ពីខែ» តទៅ ប្រើកម្រិតថ្មី (តាមសេចក្តីជូនដំណឹង ប.ស.ស៖ អប្បបរមា ៦០០ ០០០ ៛ · អតិបរមា ១ ៥០០ ០០០ ៛ ចាប់ពីខែធ្នូ ២០២៦)។</div>
+        <div class="scan-hint" style="margin:0;flex:1;min-width:220px;">ខែមុន «ចាប់ពីខែ» ប្រើពិដាន/អប្បបរមាខាងលើ · ខែ «ចាប់ពីខែ» តទៅ ប្រើកម្រិតថ្មី (តាមសេចក្តីជូនដំណឹង ប.ស.ស៖ អប្បបរមា ៦០០ ០០០ ៛ · អតិបរមា ១ ៥០០ ០០០ ៛ ចាប់ពីខែវិច្ឆិកា ២០២៦)។</div>
       </div>
       <p class="scan-hint">*បុគ្គលិកបង់៖ លំនាំដើម សោធននិវត្តន៍ 2% (បានកាត់ពីប្រាក់ខែ)។ និយោជកបង់៖ សោធននិវត្តន៍ 2% + ហានិភ័យការងារ 0.8% + សុខភាព 2.6% (មិនកាត់ពីបុគ្គលិក ជាចំណាយរបស់ក្រុមហ៊ុន)។ ប្រាក់ខែជាប់ ប.ស.ស ត្រូវកំណត់ពិដានតាម ៛ (ប្តូរពី $ តាមអត្រាប្តូរប្រាក់ក្នុង Setting)។ ចុច "បន្ថែម" ដើម្បីបង្កើតធាតុ <strong>"${ITEM_NAME}"</strong> ក្នុងប្រាក់កាត់ខែនោះ ហើយវាចូលក្នុង payslip/ប្រាក់ខែសុទ្ធដោយស្វ័យប្រវត្តិ។ <strong>អត្រានិងពិដានអាចប្រែប្រួលតាមប្រកាស</strong> — សូមផ្ទៀងផ្ទាត់ជាមួយ ប.ស.ស/គណនេយ្យករ មុនប្រើជាផ្លូវការ។</p>
     </div>
