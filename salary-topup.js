@@ -98,13 +98,22 @@
     const hourlyRate = dailyRate / (settings.standardHours > 0 ? settings.standardHours : 8);
     const short = r2(b.shortH * hourlyRate);           // ប្រាក់នៃម៉ោងខ្វះក្នុងថ្ងៃដែលបានមក (មិនបំពេញ)
     const baseFull = base + b.shortH * hourlyRate;     // ចាត់ថ្ងៃដែលបានមកទាំងអស់ជាថ្ងៃពេញ → បំពេញតែថ្ងៃទាំងមូលដែលខ្វះ
-    const diff = r2(salary - baseFull); // + ខ្វះ · − លើស
+    // script.js មាន monthRegularAdjust ដែលបូក/កាត់ ប្រាក់ឈ្នួលធម្មតាឱ្យស្មើប្រាក់ខែថេរដោយស្វ័យប្រវត្តិរួចហើយ (ពេលខែចប់ / ពិដាន)។
+    // ដូច្នេះត្រូវដកចំនួននោះចេញ ទើបមិនបូក/កាត់ស្ទួន (ឧ. ខែ 2026-11៖ ទាំងពីរបូក +$8.08 → ទទួល $8.08 ពីរដង)
+    let builtin = 0;
+    if (typeof monthRegularAdjust === 'function') {
+      try {
+        const rowsAdj = dates.map(date => ({ date, r: computeRow(emp, (attendance[date] && attendance[date][emp.id]) || {}, date) }));
+        builtin = r2(monthRegularAdjust(emp.salary, emp.startDate, month, rowsAdj));
+      } catch (e) { builtin = 0; }
+    }
+    const diff = r2(salary - baseFull - builtin); // + ខ្វះ · − លើស (ក្រោយដកការតម្រឹមស្វ័យប្រវត្តិរបស់ script.js)
     const eligible = why.length === 0;
     const adj = eligible && Math.abs(diff) > EPS ? diff : 0; // ចំនួនតម្រឹម (+ បំពេញ / − កាត់)
     // ការព្យាករណ៍៖ ឧបមាថាថ្ងៃធម្មតាដែលមិនទាន់មានវត្តមាន (មិនទាន់កត់ + ថ្ងៃអនាគត) មកធ្វើការគ្រប់ថ្ងៃ
     const projBase = baseFull + b.open * dailyRate;
-    const projDiff = r2(salary - projBase);
-    return { salary, base, diff, adj, absent, unmarked, unpaid, eligible, why,
+    const projDiff = r2(salary - projBase - builtin);
+    return { salary, base, builtin, diff, adj, absent, unmarked, unpaid, eligible, why,
       dailyRate, short, shortHours: b.shortH, work: b.work, leave: b.leave, workDays: b.wd, leaveDays: b.ld, premiumDays: b.xd, open: b.open, projBase, projDiff };
   }
 
