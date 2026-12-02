@@ -985,7 +985,9 @@ function renderAttendanceTab() {
   const itemLines = (list, sign, color) => (list || []).map(p => {
     const tag = p.virtual ? '' : (p.recurrence === 'fixed' ? ' <small style="color:#9ca3af;">[ថេរ]</small>' : ' <small style="color:#9ca3af;">[ប្រែប្រួល]</small>');
     const del = (!monthLocked && !p.virtual && p.id) ? ` <button title="លុបធាតុនេះ" style="border:none;background:none;cursor:pointer;padding:0 2px;" onclick="deletePayrollItem('${String(p.id).replace(/'/g, '')}')">🗑</button>` : '';
-    return `<div style="display:flex;justify-content:space-between;gap:16px;"><span>${sign} ${escapeHtml(p.name)}${tag}${del}</span><span style="color:${color};">${sign}$${fmtUSD(payrollItemToUSD(p))}</span></div>`;
+    // ធាតុអត្ថប្រយោជន៍ដែលចំនួនអវិជ្ជមាន (ឧ. កាត់ប្រាក់ស្នាក់នៅពេលសុំច្បាប់) បង្ហាញជា − ពណ៌ក្រហម ជំនួស "+$-3.00"
+    const amtU = payrollItemToUSD(p), neg = amtU < 0, sg = neg ? '−' : sign, col = neg ? '#dc2626' : color;
+    return `<div style="display:flex;justify-content:space-between;gap:16px;"><span>${sg} ${escapeHtml(p.name)}${tag}${del}</span><span style="color:${col};">${sg}$${fmtUSD(Math.abs(amtU))}</span></div>`;
   }).join('');
   const itemsHtml = itemLines(sumT.benefitItems, '+', '#16a34a') + itemLines(sumT.deductionItems, '−', '#dc2626');
   const lockHtml = monthLocked
