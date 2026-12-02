@@ -14,6 +14,7 @@
     perDay: 6,                                     // $ ក្នុងមួយថ្ងៃច្បាប់ពេញ
     types: { annual: true, sick: true, paid: false, unpaid: false, maternity: false, other: false },
     absent: true,                                  // អវត្តមាន កាត់ដែរ
+    substDeduct: true,                             // ច្បាប់ដែលមានស្លាក [ជំនួសថ្ងៃឈប់] ក៏កាត់ដែរ (តាម Payslip ក្រដាស៖ កន្លះថ្ងៃ 05/11 កាត់ $3)
     houseNames: ['ប្រាក់បន្ថែមលើស្នាក់នៅ', 'HouseAllowance'],
     funcNames: ['ប្រាក់មុខងារ', 'Functionbonus']
   };
@@ -52,7 +53,7 @@
       const pl = partialLeaveInfo(emp.id, date);                              // ច្បាប់កន្លះថ្ងៃ / តាមម៉ោង
       pl.items.forEach(({ r: rq, h }) => {
         const subst = (rq.reason || '').includes(SUBST_TAG);                  // ជំនួសថ្ងៃឈប់ → មិនកាត់
-        if (isPH || subst || !rules.types[rq.leave_type]) return;
+        if (isPH || (subst && !rules.substDeduct) || !rules.types[rq.leave_type]) return;
         const w = h / stdH;
         days += w;
         dates.push(`${date.slice(8)} (${TYPE_LABELS[rq.leave_type] || rq.leave_type} ${leaveUnitLabel(rq)})`);
@@ -65,7 +66,7 @@
         const req = approved.find(r => r.start_date <= date && date <= r.end_date);
         const type = req && TYPE_LABELS[req.leave_type] ? req.leave_type : 'other';
         const subst = !!(req && (req.reason || '').includes(SUBST_TAG));
-        if (!subst && rules.types[type]) { days += 1; dates.push(`${date.slice(8)} (${TYPE_LABELS[type]})`); }
+        if ((!subst || rules.substDeduct) && rules.types[type]) { days += 1; dates.push(`${date.slice(8)} (${TYPE_LABELS[type]})`); }
       }
     });
     days = r2(days);
@@ -166,12 +167,14 @@
   function readControls() {
     rules.perDay = parseFloat($('hsePerDay').value) || 0;
     rules.absent = !!$('hseAbsent').checked;
+    rules.substDeduct = !!$('hseSubst').checked;
     document.querySelectorAll('.hse-type').forEach(c => { rules.types[c.value] = c.checked; });
     saveRules();
   }
   function fillControls() {
     $('hsePerDay').value = rules.perDay;
     $('hseAbsent').checked = !!rules.absent;
+    $('hseSubst').checked = !!rules.substDeduct;
     document.querySelectorAll('.hse-type').forEach(c => { c.checked = !!rules.types[c.value]; });
   }
 
@@ -195,6 +198,7 @@
         <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:.8rem;">
           ${Object.keys(TYPE_LABELS).map(k => `<label style="display:flex;gap:4px;align-items:center;"><input type="checkbox" class="hse-type" value="${k}"> ${TYPE_LABELS[k]}</label>`).join('')}
           <label style="display:flex;gap:4px;align-items:center;"><input type="checkbox" id="hseAbsent"> អវត្តមាន</label>
+          <label style="display:flex;gap:4px;align-items:center;" title="ច្បាប់ដែលមានស្លាក [ជំនួសថ្ងៃឈប់]"><input type="checkbox" id="hseSubst"> រួមទាំងថ្ងៃ «ជំនួសថ្ងៃឈប់»</label>
         </div>
       </div>
       <div class="scan-hint" style="margin-top:10px;">កាត់ពី «ប្រាក់បន្ថែមលើស្នាក់នៅ» មុន (ចុះដល់ $0) បើនៅសល់ ទើបកាត់ពី «ប្រាក់មុខងារ» ជំនួស។ ថ្ងៃបុណ្យជាតិ (PH) និងថ្ងៃជំនួសថ្ងៃឈប់ មិនកាត់។ វាបង្កើតធាតុ «ប្រាក់កាត់» ក្នុងខែ — មិនប្តូរអត្ថប្រយោជន៍ថេរទេ។</div>
@@ -230,7 +234,7 @@
     fillControls();
     $('hseMonth').value = todayStr().slice(0, 7);
     ['hsePerDay'].forEach(id => $(id).addEventListener('input', () => { readControls(); render(); }));
-    ['hseAbsent'].forEach(id => $(id).addEventListener('change', () => { readControls(); render(); }));
+    ['hseAbsent', 'hseSubst'].forEach(id => $(id).addEventListener('change', () => { readControls(); render(); }));
     document.querySelectorAll('.hse-type').forEach(c => c.addEventListener('change', () => { readControls(); render(); }));
     $('hseMonth').addEventListener('change', render);
     $('hseSearch').addEventListener('input', render);
