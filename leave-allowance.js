@@ -120,6 +120,15 @@
 
   // ---- UI ----
   function render() {
+    try { renderInner(); }
+    catch (err) {
+      console.error('leave-allowance render failed', err);
+      const em = $('hseEmpty'); if (em) { em.style.display = 'block'; em.textContent = '⚠️ មានកំហុសក្នុងការគណនា៖ ' + (err && err.message ? err.message : err); }
+      if ($('hseBody')) $('hseBody').innerHTML = '';
+    }
+  }
+
+  function renderInner() {
     const body = $('hseBody'); if (!body) return;
     const month = $('hseMonth').value || todayStr().slice(0, 7);
     const q = ($('hseSearch').value || '').toLowerCase().trim();
@@ -133,6 +142,10 @@
       <div class="stat-card"><div class="num">${money(sum.h)}</div><div class="label">កាត់ប្រាក់ស្នាក់នៅសរុប</div></div>
       <div class="stat-card"><div class="num">${money(sum.f)}</div><div class="label">កាត់ប្រាក់មុខងារសរុប</div></div>`;
     $('hseEmpty').style.display = rows.length ? 'none' : 'block';
+    if (!rows.length) {
+      const nReq = leaveRequests.filter(r => r.status === 'approved' && (r.start_date || '').slice(0, 7) <= month && (r.end_date || '').slice(0, 7) >= month).length;
+      $('hseEmpty').textContent = `គ្មានអ្នកត្រូវកាត់ក្នុងខែ ${month} (បុគ្គលិកសកម្ម ${employees.filter(e => e.status === 'active').length} នាក់ · សំណើច្បាប់ដែលបានអនុម័តក្នុងខែ ${nReq})`;
+    }
     body.innerHTML = rows.map(({ e, r, hs, fn }) => {
       const same = (it, v) => (!it && v <= 0) || (it && Math.abs(it.amount - v) < 0.005);
       let action;
