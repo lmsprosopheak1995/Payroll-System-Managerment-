@@ -96,7 +96,7 @@
             if (isAdv(p)) return;
             const m = p.type === 'benefit' ? bmap : (p.type === 'deduction' ? dmap : null);
             if (!m) return;
-            const n = (p.type === 'deduction' && isTax(p)) ? TAX_KEY : (p.type === 'deduction' && /^auto_nssf_/.test(String(p.id || ''))) ? 'ប្រាក់សោធន' : (canon(p.type, p.name) || (String(p.name || 'ផ្សេងៗ').trim() || 'ផ្សេងៗ'));
+            const n = (p.type === 'deduction' && isTax(p)) ? TAX_KEY : (p.type === 'deduction' && /^auto_nssf_/.test(String(p.id || ''))) ? 'ប្រាក់សោធន' : (p.type === 'deduction' && /^auto_hse_/.test(String(p.id || ''))) ? 'កាត់ប្រាក់ស្នាក់នៅ (ច្បាប់)' : (p.type === 'deduction' && /^auto_fnc_/.test(String(p.id || ''))) ? 'កាត់ប្រាក់មុខងារ (ច្បាប់)' : (canon(p.type, p.name) || (String(p.name || 'ផ្សេងៗ').trim() || 'ផ្សេងៗ'));
             m[n] = r2((m[n] || 0) + payrollItemToUSD(p));
           });
         }
