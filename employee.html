@@ -1305,7 +1305,7 @@ async function renderHomePayCards() {
     const [t, p] = await Promise.all([summarizeMonth(month), summarizeMonth(prevMonth)]);
     if (my !== homePayReq) return;
     const line = (l, v, c) => `<div class="hp-line"><span>${l}</span><span${c ? ` style="color:${c}"` : ''}>${v}</span></div>`;
-    const items = (arr, sign, c) => (arr || []).map(i => line(escapeHtml(i.name), `${sign} ${fmtItemAmountEmp(i)}`, c)).join('');
+    const items = (arr, sign, c) => (arr || []).map(i => line(escapeHtml(i.name), `${i.amount < 0 ? '' : sign + ' '}${fmtItemAmountEmp(i)}`, c)).join('');
     const rate = t.exchangeRate || settings.exchangeRate;
     const cmp = (label, a, b, f, goodUp) => {
       const d = (b || 0) - (a || 0);
@@ -2021,7 +2021,26 @@ function itemToUSD(item) {
 }
 
 function fmtItemAmountEmp(item) {
-  return item.currency === 'USD' ? `$${fmtUSD(item.amount)}` : `${fmtRiel(item.amount)} ៛`;
+  const neg = item.amount < 0, a = Math.abs(item.amount);
+  return (neg ? '−' : '') + (item.currency === 'USD' ? `$${fmtUSD(a)}` : `${fmtRiel(a)} ៛`);
+}
+
+// បូកបញ្ចូលការកាត់ច្បាប់ (auto_hse_ / auto_prm_ ចំនួនអវិជ្ជមាន) ចូលក្នុងធាតុដើម → បង្ហាញ "ប្រាក់បន្ថែមលើស្នាក់នៅ $12" ជំនួស "$15 + កាត់ −$3"
+// (ដូច admin៖ mergeLeaveAllowanceAdjust ក្នុង script.js) ចំនួនសរុបមិនប្តូរ។ បើរកធាតុគោលដៅមិនឃើញ ទុកបន្ទាត់កាត់នោះ។
+function mergeLeaveAllowanceAdjustEmp(items) {
+  const isAdj = p => p && p.type === 'benefit' && /^auto_(hse|prm)_/.test(String(p.id || ''));
+  const adj = (items || []).filter(isAdj);
+  if (!adj.length) return items;
+  const out = items.filter(p => !isAdj(p)).map(p => ({ ...p }));
+  const keep = [];
+  adj.forEach(a => {
+    const isHse = /^auto_hse_/.test(String(a.id));
+    const target = out.find(p => p.type === 'benefit' &&
+      (isHse ? (/ស្នាក់នៅ/.test(p.name || '') || /house/i.test(p.name || '')) : /ពេញខែ/.test(p.name || '')));
+    if (!target) { keep.push(a); return; }
+    target.amount += (target.currency === 'USD' || a.currency !== 'USD') ? a.amount : a.amount * (settings.exchangeRate || 0);
+  });
+  return out.concat(keep);
 }
 
 // ---- ខែដែលបានបិទ (Lock) + Snapshot ----
@@ -2068,7 +2087,7 @@ async function summarizeMonth(month) {
   const baseAdj = monthRegularAdjust(salary, currentEmployee && currentEmployee.startDate, month, rowsAdj);
   if (baseAdj) { t.normalPay += baseAdj; t.workPay += baseAdj; t.total += baseAdj; t.riel += Math.round(baseAdj * (settings.exchangeRate || 0)); }
   t.baseAdjust = baseAdj;
-  const items = (await loadMyPayrollItems()).filter(p => p.recurrence === 'fixed' || p.month === month);
+  const items = mergeLeaveAllowanceAdjustEmp((await loadMyPayrollItems()).filter(p => p.recurrence === 'fixed' || p.month === month));
   t.benefitItems = items.filter(p => p.type === 'benefit');
   t.deductionItems = items.filter(p => p.type === 'deduction');
   t.benefitsUSD = t.benefitItems.reduce((a, p) => a + itemToUSD(p), 0);
@@ -2348,7 +2367,7 @@ async function renderPayrollSummary() {
     <div class="payroll-line"><span>ប្រាក់បាយ</span><span>${fmtRiel((t.foodPay + t.foodOtPay) * (t.exchangeRate || settings.exchangeRate))} ៛</span></div>
     ${t.doubleDays ? `<div class="payroll-line"><span>ធ្វើការថ្ងៃអាទិត្យ/បុណ្យ (ឈ្នូល ×${HOLIDAY_MULTIPLIER})</span><span>${t.doubleDays} ថ្ងៃ</span></div>` : ''}
     <div style="font-weight:700;font-size:0.82rem;margin:10px 0 2px;color:var(--success);">🟢 អត្ថប្រយោជន៍</div>
-    ${t.benefitItems.length ? t.benefitItems.map(p => `<div class="payroll-line"><span>${escapeHtml(p.name)}</span><span style="color:var(--success);">+ ${fmtItemAmountEmp(p)}</span></div>`).join('') : '<div class="payroll-line"><span style="color:var(--text-muted);">មិនមាន</span><span>-</span></div>'}
+    ${t.benefitItems.length ? t.benefitItems.map(p => `<div class="payroll-line"><span>${escapeHtml(p.name)}</span><span style="color:var(--success);">${p.amount < 0 ? '' : '+ '}${fmtItemAmountEmp(p)}</span></div>`).join('') : '<div class="payroll-line"><span style="color:var(--text-muted);">មិនមាន</span><span>-</span></div>'}
     <div style="font-weight:700;font-size:0.82rem;margin:10px 0 2px;color:var(--danger);">🔴 ប្រាក់កាត់</div>
     ${t.deductionItems.length ? t.deductionItems.map(p => `<div class="payroll-line"><span>${escapeHtml(p.name)}</span><span style="color:var(--danger);">− ${fmtItemAmountEmp(p)}</span></div>`).join('') : '<div class="payroll-line"><span style="color:var(--text-muted);">មិនមាន</span><span>-</span></div>'}
     <div class="payroll-line total"><span>ប្រាក់ខែសុទ្ធ</span><span style="text-align:right;">$${fmtUSD2(t.net)}<div style="font-size:0.78rem;font-weight:500;color:var(--text-muted);">${fmtUSDplusRiel(t.net)}</div></span></div>

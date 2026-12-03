@@ -285,7 +285,7 @@ function attendancePrintPage(emp, month) {
     <div class="sum">
       <table style="width:60%;margin-left:auto;">
         <tr><td>សរុបតាមវត្តមាន</td><td class="r">$${fmtUSD(t.total)}</td></tr>
-        ${(t.benefitItems || []).map(p => `<tr><td>+ ${printEsc(p.name)}</td><td class="r">+$${fmtUSD(payrollItemToUSD(p))}</td></tr>`).join('')}
+        ${(t.benefitItems || []).map(p => { const u = payrollItemToUSD(p), sg = u < 0 ? '−' : '+'; return `<tr><td>${sg} ${printEsc(p.name)}</td><td class="r">${sg}$${fmtUSD(Math.abs(u))}</td></tr>`; }).join('')}
         ${(t.deductionItems || []).map(p => `<tr><td>− ${printEsc(p.name)}</td><td class="r">−$${fmtUSD(payrollItemToUSD(p))}</td></tr>`).join('')}
         <tr class="total"><td>ប្រាក់ខែសុទ្ធ</td><td class="r"><strong>$${fmtUSD(t.net)}</strong> (${fmtRiel(t.netRiel)} ៛)</td></tr>
       </table>
@@ -378,7 +378,7 @@ function payslipPageHtml(emp, month) {
     </table>
     <table>
       <tr><th>អត្ថប្រយោជន៍ / ប្រាក់កាត់</th><th ${R}>ចំនួន</th></tr>
-      ${t.benefitItems.map(p => `<tr><td>+ ${printEsc(p.name)}</td><td ${R}>${fmtItemAmount(p)}</td></tr>`).join('')}
+      ${t.benefitItems.map(p => { const u = payrollItemToUSD(p); return `<tr><td>${u < 0 ? '−' : '+'} ${printEsc(p.name)}</td><td ${R}>${u < 0 ? '−$' + fmtUSD(-u) : fmtItemAmount(p)}</td></tr>`; }).join('')}
       ${t.deductionItems.filter(p => !isStatutoryItemPrint(p)).map(p => `<tr><td>− ${printEsc(p.name)}</td><td ${R}>${fmtItemAmount(p)}</td></tr>`).join('')}
       ${t.deductionItems.some(isStatutoryItemPrint) ? `<tr><td colspan="2" style="font-weight:700;background:#f3f4f6;">ការកាត់តាមច្បាប់ (ប.ស.ស / ពន្ធ)</td></tr>` + t.deductionItems.filter(isStatutoryItemPrint).map(p => `<tr><td>− ${printEsc(p.name)}</td><td ${R}>${fmtItemAmount(p)}</td></tr>`).join('') : ''}
       ${(t.benefitItems.length + t.deductionItems.length) === 0 ? '<tr><td colspan="2" style="text-align:center;">មិនមាន</td></tr>' : ''}
