@@ -76,7 +76,7 @@
 
     // ប្រាក់អត្ថប្រយោជន៍ដែលអាចកាត់បាន ក្នុងខែនោះ
     // អត្ថប្រយោជន៍ដើម (មិនរាប់ធាតុកាត់ដែលម៉ូឌុលនេះបង្កើត)
-    const items = getPayrollItemsForEmpMonth(emp.id, month).filter(p => p.type === 'benefit' && !isOwn(p));
+    const items = (typeof getPayrollItemsForEmpMonthRaw === 'function' ? getPayrollItemsForEmpMonthRaw : getPayrollItemsForEmpMonth)(emp.id, month).filter(p => p.type === 'benefit' && !isOwn(p));
     const houseAvail = r2(items.filter(p => rules.houseNames.map(norm).includes(norm(p.name))).reduce((s, p) => s + payrollItemToUSD(p), 0));
     const premAvail = r2(items.filter(p => String(p.name || '').includes(rules.premiumKey)).reduce((s, p) => s + payrollItemToUSD(p), 0));
     const total = r2(days * rules.perDay);

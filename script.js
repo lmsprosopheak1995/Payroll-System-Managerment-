@@ -989,7 +989,7 @@ function renderAttendanceTab() {
     const amtU = payrollItemToUSD(p), neg = amtU < 0, sg = neg ? '−' : sign, col = neg ? '#dc2626' : color;
     return `<div style="display:flex;justify-content:space-between;gap:16px;"><span>${sg} ${escapeHtml(p.name)}${tag}${del}</span><span style="color:${col};">${sg}$${fmtUSD(Math.abs(amtU))}</span></div>`;
   }).join('');
-  const itemsHtml = itemLines(sumT.benefitItems, '+', '#16a34a') + itemLines(sumT.deductionItems, '−', '#dc2626');
+  const itemsHtml = itemLines(mergeLeaveAllowanceAdjust(sumT.benefitItems), '+', '#16a34a') + itemLines(sumT.deductionItems, '−', '#dc2626');
   const lockHtml = monthLocked
     ? `<div style="margin-bottom:6px;padding:4px 8px;border-radius:6px;background:#fef3c7;color:#92400e;font-size:0.76rem;">🔒 ខែ ${month} បិទរួច — លេខមកពី Snapshot (ការលុប/កែធាតុមិនប៉ះពាល់ទេ លុះត្រាតែបើកខែឡើងវិញ)</div>`
     : '';
@@ -1518,9 +1518,32 @@ async function deletePayrollItemRow(id) {
 }
 
 // Amounts applicable to a given employee+month, converted to both currencies for display/summing.
-function getPayrollItemsForEmpMonth(empId, month) {
+// ធាតុដើម (មិនបូកបញ្ចូលការកាត់ច្បាប់) — ប្រើក្នុង leave-allowance.js
+function getPayrollItemsForEmpMonthRaw(empId, month) {
   return payrollItems.filter(p => p.employeeId === empId && (p.recurrence === 'fixed' || p.month === month))
     .concat(advanceVirtualItems(empId, month));
+}
+
+// បូកបញ្ចូលការកាត់ច្បាប់ (auto_hse_ / auto_prm_ ចំនួនអវិជ្ជមាន) ចូលក្នុងធាតុដើម ដើម្បីបង្ហាញ "ប្រាក់បន្ថែមលើស្នាក់នៅ $12"
+// ជំនួស "$15 + កាត់ −$3" ។ ចំនួនសរុបមិនប្តូរ។ បើរកធាតុគោលដៅមិនឃើញ ទុកបន្ទាត់កាត់នោះដដែល។
+function mergeLeaveAllowanceAdjust(items) {
+  const isAdj = p => p && p.type === 'benefit' && /^auto_(hse|prm)_/.test(String(p.id || ''));
+  const adj = (items || []).filter(isAdj);
+  if (!adj.length) return items;
+  const out = items.filter(p => !isAdj(p)).map(p => ({ ...p }));
+  const keep = [];
+  adj.forEach(a => {
+    const isHse = /^auto_hse_/.test(String(a.id));
+    const target = out.find(p => p.type === 'benefit' && !p.virtual &&
+      (isHse ? (/ស្នាក់នៅ/.test(p.name || '') || /house/i.test(p.name || '')) : /ពេញខែ/.test(p.name || '')));
+    if (!target) { keep.push(a); return; }
+    target.amount += (target.currency === 'USD' || a.currency !== 'USD') ? a.amount : a.amount * (settings.exchangeRate || 0);
+  });
+  return out.concat(keep);
+}
+
+function getPayrollItemsForEmpMonth(empId, month) {
+  return mergeLeaveAllowanceAdjust(getPayrollItemsForEmpMonthRaw(empId, month));
 }
 
 function payrollItemToUSD(item) {
