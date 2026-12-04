@@ -2,7 +2,7 @@
 // contracts.js — តាមដានកិច្ចសន្យាការងារ (Admin)
 // - ផ្ទាំង "កិច្ចសន្យាការងារ" ក្រោមម៉ឺនុយ Payrolls · ស្លាកជូនដំណឹងជិតផុត/ផុតហើយ
 // - បន្ថែម / កែ / លុប / បន្តកិច្ចសន្យា · Export Excel(CSV) · ព្រីន
-// - ទិន្នន័យក្នុងតារាង employee_contracts (រត់ contracts.sql មុន)
+// - ទិន្នន័យក្នុងតារាង work_contracts (រត់ contracts.sql មុន)
 // ត្រូវផ្ទុកក្រោយ script.js
 // ===========================================================================
 (function () {
@@ -46,7 +46,7 @@
 
   // ---- data ----
   async function load() {
-    const { data, error } = await supabaseClient.from('employee_contracts').select('*').order('end_date', { ascending: true, nullsFirst: false });
+    const { data, error } = await supabaseClient.from('work_contracts').select('*').order('end_date', { ascending: true, nullsFirst: false });
     if (error) { loadError = error; contracts = []; console.error('load contracts failed', error); }
     else { loadError = null; contracts = data || []; }
     updateBadge();
@@ -190,7 +190,7 @@
     };
   }
 
-  const q = () => supabaseClient.from('employee_contracts');
+  const q = () => supabaseClient.from('work_contracts');
   async function must(p) { const { error } = await p; if (error) throw error; }
 
   function addContract(employeeId) {
