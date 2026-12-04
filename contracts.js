@@ -2,6 +2,7 @@
 // contracts.js — តាមដានកិច្ចសន្យាការងារ (Admin)
 // - ផ្ទាំង "កិច្ចសន្យាការងារ" ក្រោមម៉ឺនុយ Payrolls · ស្លាកជូនដំណឹងជិតផុត/ផុតហើយ
 // - បន្ថែម / កែ / លុប / បន្តកិច្ចសន្យា · Export Excel(CSV) · ព្រីន
+// - 📄 បង្កើតឯកសារកិច្ចសន្យា (គំរូអត្ថបទ + ទិន្នន័យបុគ្គលិក) ព្រីន/PDF/Word
 // - ឯកសារភ្ជាប់ (PDF/រូបភាពស្កេនកិច្ចសន្យា) ក្នុង Storage ឯកជន bucket contract-files · បើកតាម signed URL ៥ នាទី
 // - ទិន្នន័យក្នុងតារាង work_contracts (រត់ contracts.sql មុន)
 // ត្រូវផ្ទុកក្រោយ script.js
@@ -122,7 +123,7 @@
       const left = c ? daysLeft(c) : null;
       const leftTxt = c == null ? '-' : left == null ? '∞' : left < 0 ? `ហួស ${-left} ថ្ងៃ` : `${left} ថ្ងៃ`;
       const act = c
-        ? `<button data-ct-renew="${c.id}" title="បន្តកិច្ចសន្យា">🔄 បន្ត</button> <button class="secondary" data-ct-edit="${c.id}">✏️</button> <button class="danger" data-ct-del="${c.id}">🗑</button>`
+        ? `<button data-ct-renew="${c.id}" title="បន្តកិច្ចសន្យា">🔄 បន្ត</button> <button class="secondary" data-ct-doc="${c.id}" title="បង្កើតឯកសារកិច្ចសន្យា">📄</button> <button class="secondary" data-ct-edit="${c.id}">✏️</button> <button class="danger" data-ct-del="${c.id}">🗑</button>`
         : `<button data-ct-add="${e.id}">➕ បន្ថែម</button>`;
       return `<tr>
         <td>${esc(e.username || '-')}</td><td>${esc(e.name)}</td><td>${esc(e.dept || '-')}</td>
@@ -342,6 +343,162 @@
     wrap.addEventListener('mousedown', ev => { if (ev.target === wrap) { wrap.remove(); render(); } });
   }
 
+  // =========================================================================
+  // ឯកសារកិច្ចសន្យា — បង្កើតពីទិន្នន័យបុគ្គលិក + កិច្ចសន្យា (ព្រីន / PDF / Word)
+  // គំរូអត្ថបទកែបាន និងរក្សាទុកក្នុង Supabase (តារាង work_contract_templates)
+  // =========================================================================
+  const DEFAULT_TEMPLATE = `# កិច្ចសន្យាការងារ
+## ភាគីនៃកិច្ចសន្យា
+{{company_kh}}
+អាស័យដ្ឋាន៖ {{company_address}}។
+ឈ្មោះកម្មករនិយោជិក៖ {{name}}   ភេទ៖ {{gender}}   សញ្ជាតិ៖ {{nationality}}   អត្តលេខ៖ {{emp_id}}   ផ្នែក៖ {{dept}}
+អត្តសញ្ញាណប័ណ្ណលេខ៖ {{id_card}}   ចុះថ្ងៃទី......ខែ......ឆ្នាំ......
+ប័ណ្ណគ្រួសារ សៀវភៅស្នាក់នៅ ឬឯកសារផ្សេងៗទៀតដែលពាក់ព័ន្ធ៖
+ថ្ងៃខែឆ្នាំកំណើត៖ {{dob}}   ទីកន្លែងកំណើត៖ {{birthplace}}   អាស័យដ្ឋានបច្ចុប្បន្ន៖ {{address}}   មានមុខងារជា {{position}}
+## ភាគីទាំងពីរបានព្រមព្រៀងគ្នាដូចខាងក្រោម៖
+១. ភាគីនិយោជកយល់ព្រមទទួលភាគីនិយោជិក អោយចូលបំពេញការងារក្នុងរោងចក្រដោយប្រើប្រាស់កិច្ចសន្យាការងារមានកំណត់រយៈពេលគិតចាប់ពីថ្ងៃទី {{start}} រហូតដល់ថ្ងៃទី {{end}} ដោយទទួលបានប្រាក់ឈ្នួលចំនួន {{salary_text}} ដុល្លារអាមេរិក ក្នុង០១ខែ។ ប្រាក់ឧបត្ថម្ភទៀងទាត់ចំនួន {{attendance}} ដុល្លារ (ក្នុងករណីសុំច្បាប់បំណាច់ឆ្នាំ ច្បាប់ពិសេស ច្បាប់ឈឺ ប្រាក់ឧបត្ថម្ភទៀងទាត់រក្សានៅដដែល ក្នុងករណីច្បាប់មានធុរៈ ប្រាក់ឧបត្ថម្ភទៀងទាត់គឺគិតសមាមាត្រតាមចំនួនថ្ងៃដែលបានធ្វើការ ក្នុងករណីអវត្តមានគ្មានច្បាប់ រឺមកយឺត ចេញមុនម៉ោង ១៦ នាទី ក្នុង ១ខែ ប្រាក់ឧបត្ថម្ភទៀងទាត់គឺមិនផ្តល់ជូននោះទេ) ប្រាក់សហ៊ុយស្នាក់នៅ និងធ្វើដំណើរ ចំនួន {{house}} ដុល្លារ ប្រាក់ថ្លៃបាយថ្ងៃត្រង់ ចំនួន {{lunch}} រៀលក្នុងមួយថ្ងៃ និងប្រាក់ឈ្នួលកំរៃផ្សេងៗដោយឡែក ទៅតាមច្បាប់ស្តីពីការងារ។ ចំពោះប្រាក់បៀវត្សន៍ នឹងត្រូវបើកមួយខែពីរដង លើកទី១ នៅរៀងរាល់ថ្ងៃទី ២៥ ក្នុងខែនីមួយៗ និងលើកទីពីរ នៅចន្លោះពីថ្ងៃទី ០៨ ដល់ថ្ងៃទី ១០ នៃខែបន្ទាប់។
+២. កិច្ចសន្យានេះត្រូវបញ្ចប់នៅពេលដល់កាលកំណត់។ កិច្ចសន្យានេះអាចបន្តជាថ្មីបានលុះត្រាតែមានការឯកភាពពីភាគីទាំងសងខាង (និយោជក និងនិយោជិក)។ ភាគីនិយោជកនឹងផ្តល់ប្រាក់បំណាច់ស្តីពីការផ្តាច់កិច្ចសន្យាការងារនេះយ៉ាងតិចស្មើនឹងប្រាក់ឈ្នួលចំនួន ៥% ជូនកម្មករនិយោជិកតាមច្បាប់ស្តីពីការងារ។
+៣. ភាគីណាមួយបញ្ចប់កិច្ចសន្យានេះ មុនកាលកំណត់ ត្រូវទទួលខុសត្រូវសំណងតាមមាត្រា ៧៣ នៃច្បាប់ស្តីពីការងារ។
+៤. កម្មករនិយោជិកត្រូវយល់ព្រមគោរពពេលម៉ោងចូលធ្វើការ ព្រឹក ម៉ោង 07:00 - 11:00 និងថ្ងៃត្រង់ម៉ោង 12:00 - 16:00។ នៅពេលដែលភាគីនិយោជក មានការមមាញឹកក្នុងការបញ្ជូនទំនិញ ភាគីនិយោជកសំណូមពរអោយភាគីនិយោជិកជួយធ្វើការបន្ថែមម៉ោង។ ការថែមម៉ោងគឺផ្អែកទៅលើការស្ម័គ្រចិត្ត។ ចំពោះការបន្ថែមម៉ោងនេះត្រូវបានទទួលប្រាក់ឈ្នួលទៅតាមច្បាប់ការងារដែលបានកំណត់។
+៥. កម្មករនិយោជិកនឹងទទួលបានប្រាក់ឈ្នួលទៅតាមច្បាប់ការងារកំណត់ នៅពេលដែលភាគីនិយោជកអត់មានការងារអោយកម្មករធ្វើ។
+៦. ក្នុងកំឡុងពេលនៃកិច្ចសន្យា កម្មករនិយោជិកត្រូវគោរពបទបញ្ជាផ្ទៃក្នុង ការដឹកនាំ និងចាត់ចែងរបស់និយោជក អនុវត្តឲ្យបានខ្ជាប់ខ្ជួននូវការងារដែលក្រុមហ៊ុនប្រគល់ជូន និងត្រូវប្រកាន់អាកប្បកិរិយាស្លូតបូត សុភាពរាបសារក្នុងការងារ។
+៧. ក្នុងករណីកម្មករនិយោជិកប្រព្រឹត្តកំហុសធ្ងន់ធ្ងរ ក្រុមហ៊ុនមានសិទ្ធិបញ្ឈប់ការងារ ហើយការទូទាត់សំណងយោងទៅតាមច្បាប់ស្តីពីការងារ។
+៨. កម្មករនិយោជិក មិនត្រូវចូលរួមធ្វើសកម្មភាពឃោសនាអោយគណបក្សនយោបាយ នៅក្នុងរោងចក្រឡើយ។
+៩. ក្នុងករណីកម្មករនិយោជិកសុំលាឈប់ពីការងារ ត្រូវបំពេញទំរង់សុំឈប់ ដែលមានការចុះហត្ថលេខាពីប្រធានក្រុម ប្រធានផ្នែក និងបញ្ជូនមកកាន់ផ្នែកជនជានមនុស្ស ដើម្បីរៀបចំទូទាត់ប្រាក់បៀវត្សន៍ និងប្រាក់បំណាច់ផ្សេងៗជូនកម្មករនិយោជិកក្នុងរយៈពេល ៤៨ ម៉ោង។
+១០. ក្រុមហ៊ុនសុំរក្សាសិទ្ធិក្នុងការផ្លាស់ប្តូរតួនាទី និងការទទួលខុសត្រូវការងាររបស់កម្មករនិយោជិកទៅតាមតំរូវការផលិតកម្ម និងថ្នាក់គ្រប់គ្រង ដោយមានការពិភាក្សាជាមួយកម្មករនិយោជិកជាមុន។
+១១. លក្ខខណ្ឌការងារផ្សេងៗដែលមិនបានបញ្ជាក់ក្នុងកិច្ចសន្យានេះ ត្រូវគ្រប់គ្រងដោយបទបញ្ជាផ្ទៃក្នុង និងច្បាប់ស្តីពីការងារ។ បានអាន និងផ្តិតមេដៃស្គាល់យល់ព្រមអនុវត្តនូវបណ្តាខចែងខាងលើដោយស្ម័គ្រចិត្ត និងគ្មានការបង្ខិតបង្ខំណាមួយពីក្រុមហ៊ុនឡើយ។
+១២. នាងខ្ញុំ/ខ្ញុំបាទ ស្ម័គ្រចិត្តចូលបំរើការងារក្នុងរោងចក្រ {{company_kh}} ដែលមានទីតាំងនៅ {{company_address}} ដោយមានការស្ម័គ្រចិត្ត មិនរើសអើង មិនបៀតបៀន និងគ្មានការបង្ខិតបង្ខំណាមួយឡើយ។
+យើងខ្ញុំសូមធានាអះអាងថា ការបញ្ជាក់របស់យើងខ្ញុំខាងលើ គឺជាការត្រឹមត្រូវ ពិតប្រាកដមែន បើពុំដូច្នោះទេ យើងខ្ញុំសុខចិត្តទទួលខុសត្រូវចំពោះមុខច្បាប់ជាធរមាន។
+---SIGN---`;
+
+  const DOC_FIELDS = [
+    ['company_kh', 'ឈ្មោះក្រុមហ៊ុន (ខ្មែរ)', 'ក្រុមហ៊ុន សប្លេនឌីដ អឺប៉ារ៉ែល ម៉ានូហ្វេកឆឺរីង ឯ.ក'],
+    ['company_address', 'អាស័យដ្ឋានក្រុមហ៊ុន', 'ផ្លូវទំនប់សណ្តស្ទឹង ភូមិព្រៃសំព័រ សង្កាត់ក្រាំងពង្រ ខណ្ឌដង្កោ រាជធានីភ្នំពេញ'],
+    ['gender', 'ភេទ', 'ប្រុស'], ['nationality', 'សញ្ជាតិ', 'ខ្មែរ'],
+    ['id_card', 'អត្តសញ្ញាណប័ណ្ណលេខ', ''], ['dob', 'ថ្ងៃខែឆ្នាំកំណើត', ''],
+    ['birthplace', 'ទីកន្លែងកំណើត', ''], ['address', 'អាស័យដ្ឋានបច្ចុប្បន្ន', ''],
+    ['position', 'មុខងារ', ''], ['salary_text', 'ប្រាក់ឈ្នួល ($/ខែ) ឧ. 210+80', ''],
+    ['attendance', 'ប្រាក់ឧបត្ថម្ភទៀងទាត់ ($)', '15'], ['house', 'ប្រាក់ស្នាក់នៅ + ធ្វើដំណើរ ($)', '7'],
+    ['lunch', 'ប្រាក់ថ្លៃបាយថ្ងៃត្រង់ (៛/ថ្ងៃ)', '2000'], ['signed', 'កាលបរិច្ឆេទចុះហត្ថលេខា', '']
+  ];
+  const dmy = s => (s && /^\d{4}-\d{2}-\d{2}$/.test(s)) ? s.slice(8) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : (s || '');
+
+  async function loadTemplate() {
+    const { data, error } = await supabaseClient.from('work_contract_templates').select('body').eq('id', 1).maybeSingle();
+    return (!error && data && data.body) ? data.body : DEFAULT_TEMPLATE;
+  }
+
+  function docVars(c, e, d) {
+    return {
+      company_kh: d.company_kh, company_address: d.company_address, name: e ? e.name : '', emp_id: e ? (e.username || '') : '', dept: e ? (e.dept || '') : '',
+      gender: d.gender, nationality: d.nationality, id_card: d.id_card, dob: dmy(d.dob), birthplace: d.birthplace, address: d.address, position: d.position,
+      start: dmy(c.start_date), end: dmy(c.end_date), salary_text: d.salary_text, attendance: d.attendance, house: d.house, lunch: d.lunch,
+      signed: dmy(d.signed), months: c.months || ''
+    };
+  }
+
+  function renderDocHtml(tpl, v, withFont) {
+    const fill = line => esc(line).replace(/\{\{(\w+)\}\}/g, (m, k) => (v[k] != null && String(v[k]) !== '') ? esc(v[k]) : '……………………');
+    const sign = `<table style="width:100%;margin-top:26px;border-collapse:collapse;"><tr>
+        <td style="width:50%;vertical-align:top;text-align:center;">កាលបរិច្ឆេទ ${v.signed ? esc(v.signed) : '……………………'}<br><b>កម្មករនិយោជិក</b><br><br><br><br>${esc(v.name || '')}</td>
+        <td style="width:50%;vertical-align:top;text-align:center;"><br><b>តំណាងក្រុមហ៊ុន</b><br><br><br><br>&nbsp;</td></tr></table>`;
+    const body = tpl.split('\n').map(line => {
+      if (!line.trim()) return '';
+      if (line.trim() === '---SIGN---') return sign;
+      if (line.startsWith('# ')) return `<h2 style="text-align:center;margin:10px 0 6px;font-size:16px;">${fill(line.slice(2))}</h2>`;
+      if (line.startsWith('## ')) return `<p style="margin:10px 0 4px;font-weight:700;">${fill(line.slice(3))}</p>`;
+      return `<p style="margin:5px 0;text-align:justify;line-height:1.7;">${fill(line)}</p>`;
+    }).join('');
+    const font = withFont ? (getComputedStyle(document.body).fontFamily || 'sans-serif') : 'inherit';
+    return `<div style="font-family:${font};font-size:13px;color:#111827;">
+      <div style="text-align:center;font-weight:700;font-size:16px;">Splendid Apparel Manufacturing Co.,Ltd</div>
+      <div style="text-align:center;font-size:12px;margin-bottom:6px;">${esc(v.company_address || '')}</div>${body}</div>`;
+  }
+
+  async function openDocDialog(contractId) {
+    $('ctDocModal')?.remove();
+    const c = contracts.find(x => x.id === contractId); if (!c) return;
+    const e = employees.find(x => x.id === c.employee_id) || null;
+    let tpl = await loadTemplate();
+    const saved = (c.doc_data && typeof c.doc_data === 'object') ? c.doc_data : {};
+    const d = {};
+    DOC_FIELDS.forEach(([k, , def]) => { d[k] = saved[k] != null ? saved[k] : def; });
+    if (saved.id_card == null && e && e.idCard) d.id_card = e.idCard;
+    if (saved.position == null && e && e.position) d.position = e.position;
+    if (saved.salary_text == null && e && e.salary) d.salary_text = String(e.salary);
+    if (saved.signed == null && c.signed_date) d.signed = c.signed_date;
+
+    const wrap = document.createElement('div');
+    wrap.id = 'ctDocModal';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;padding:20px 10px;overflow:auto;';
+    const fld = 'padding:6px 8px;border:1px solid var(--border,#cbd5e1);border-radius:8px;background:var(--card-bg,#fff);color:inherit;font:inherit;width:100%;box-sizing:border-box;';
+    wrap.innerHTML = `
+      <div style="background:var(--card-bg,#fff);color:var(--text,#111827);border-radius:14px;width:min(900px,100%);padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.3);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong>📄 ឯកសារកិច្ចសន្យា — ${esc(e ? e.name : '')} (${esc(dmy(c.start_date))} → ${esc(dmy(c.end_date) || '∞')})</strong>
+          <button type="button" class="secondary" id="cdClose">✕ បិទ</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:12px 0;">
+          ${DOC_FIELDS.map(([k, label]) => `<label style="font-size:.75rem;">${esc(label)}<input data-cd="${k}" style="${fld}" value="${esc(d[k])}"></label>`).join('')}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <button type="button" id="cdSave">💾 រក្សាទុកទិន្នន័យ</button>
+          <button type="button" id="cdPrint">🖨 ព្រីន / PDF</button>
+          <button type="button" class="secondary" id="cdWord">📝 ទាញយក Word</button>
+          <button type="button" class="secondary" id="cdEdit">✏️ កែគំរូអត្ថបទ</button>
+        </div>
+        <div id="cdMsg" style="font-size:.8rem;margin-bottom:6px;"></div>
+        <div id="cdPreview" style="background:#fff;color:#111827;border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:18px;max-height:55vh;overflow:auto;"></div>
+        <div id="cdTplBox" style="display:none;">
+          <textarea id="cdTpl" rows="16" style="${fld};font-size:.8rem;"></textarea>
+          <div style="font-size:.72rem;color:var(--text-muted,#64748b);margin:4px 0;">ប្រើ {{name}} {{emp_id}} {{dept}} {{start}} {{end}} {{salary_text}} {{attendance}} {{house}} {{lunch}} {{gender}} {{nationality}} {{id_card}} {{dob}} {{birthplace}} {{address}} {{position}} {{company_kh}} {{company_address}} {{signed}} · បន្ទាត់ចាប់ផ្តើម "# " = ចំណងជើង, "## " = អក្សរដិត, ---SIGN--- = កន្លែងហត្ថលេខា</div>
+          <div style="display:flex;gap:8px;"><button type="button" id="cdTplSave">💾 រក្សាទុកគំរូ</button><button type="button" class="secondary" id="cdTplReset">↩ គំរូលំនាំដើម</button><button type="button" class="secondary" id="cdTplCancel">បោះបង់</button></div>
+        </div>
+        <div style="font-size:.72rem;color:var(--text-muted,#64748b);margin-top:8px;">⚠️ អត្ថបទគំរូបានចម្លងពីកិច្ចសន្យាស្កេន សូមអាន និងផ្ទៀងផ្ទាត់ជាមួយច្បាប់ដើម/ផ្នែកច្បាប់មុនប្រើ ហើយកែតាមត្រូវការក្នុង "កែគំរូអត្ថបទ"។</div>
+      </div>`;
+    document.body.appendChild(wrap);
+    const g = id => wrap.querySelector('#' + id);
+    const readData = () => { const o = {}; wrap.querySelectorAll('[data-cd]').forEach(i => { o[i.dataset.cd] = i.value.trim(); }); return o; };
+    const refresh = () => { g('cdPreview').innerHTML = renderDocHtml(tpl, docVars(c, e, readData()), false); };
+    wrap.querySelectorAll('[data-cd]').forEach(i => i.addEventListener('input', refresh));
+    refresh();
+    g('cdClose').onclick = () => wrap.remove();
+    g('cdSave').onclick = async () => {
+      const { error } = await q().update({ doc_data: readData(), updated_at: new Date().toISOString() }).eq('id', contractId);
+      g('cdMsg').style.color = error ? '#dc2626' : '#16a34a';
+      g('cdMsg').textContent = error ? 'រក្សាទុកមិនបាន៖ ' + error.message : '✓ បានរក្សាទុកទិន្នន័យ';
+      if (!error) { const k = contracts.find(x => x.id === contractId); if (k) k.doc_data = readData(); }
+    };
+    const fullHtml = () => `<!doctype html><html><head><meta charset="utf-8"><title>កិច្ចសន្យាការងារ</title>
+      <style>@page{size:A4 portrait;margin:14mm}body{margin:0}</style></head><body>${renderDocHtml(tpl, docVars(c, e, readData()), true)}</body></html>`;
+    g('cdPrint').onclick = () => {
+      const f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;left:-99999px;top:0;width:800px;height:1000px;border:0;';
+      document.body.appendChild(f);
+      const dd = f.contentWindow.document; dd.open(); dd.write(fullHtml()); dd.close();
+      setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }, 400);
+    };
+    g('cdWord').onclick = () => {
+      const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"></head><body>${renderDocHtml(tpl, docVars(c, e, readData()), true)}</body></html>`;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\uFEFF' + html], { type: 'application/msword;charset=utf-8' }));
+      a.download = `contract_${(e && e.username) || 'employee'}_${c.start_date}.doc`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    };
+    const showTpl = on => { g('cdTplBox').style.display = on ? 'block' : 'none'; g('cdPreview').style.display = on ? 'none' : 'block'; if (on) g('cdTpl').value = tpl; };
+    g('cdEdit').onclick = () => showTpl(true);
+    g('cdTplCancel').onclick = () => showTpl(false);
+    g('cdTplReset').onclick = () => { g('cdTpl').value = DEFAULT_TEMPLATE; };
+    g('cdTplSave').onclick = async () => {
+      const body = g('cdTpl').value;
+      const { error } = await supabaseClient.from('work_contract_templates').upsert({ id: 1, body, updated_at: new Date().toISOString() });
+      g('cdMsg').style.color = error ? '#dc2626' : '#16a34a';
+      g('cdMsg').textContent = error ? 'រក្សាទុកគំរូមិនបាន៖ ' + error.message + ' (រត់ contracts.sql ថ្មីមុន)' : '✓ បានរក្សាទុកគំរូ';
+      if (!error) { tpl = body; showTpl(false); refresh(); }
+    };
+    wrap.addEventListener('mousedown', ev => { if (ev.target === wrap) wrap.remove(); });
+  }
+
   // ---- export ----
   function matrix() {
     const rows = rowsFor($('ctView').value, $('ctFilter').value, ($('ctSearch').value || '').toLowerCase().trim());
@@ -431,6 +588,7 @@
       else if (t.dataset.ctRenew) renewContract(t.dataset.ctRenew);
       else if (t.dataset.ctDel) delContract(t.dataset.ctDel);
       else if (t.dataset.ctFiles) openFilesDialog(t.dataset.ctFiles);
+      else if (t.dataset.ctDoc) openDocDialog(t.dataset.ctDoc);
     });
     if (typeof showTab === 'function') {
       const orig = showTab;
