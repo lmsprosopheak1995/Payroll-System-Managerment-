@@ -2,6 +2,7 @@
 // contracts.js — តាមដានកិច្ចសន្យាការងារ (Admin)
 // - ផ្ទាំង "កិច្ចសន្យាការងារ" ក្រោមម៉ឺនុយ Payrolls · ស្លាកជូនដំណឹងជិតផុត/ផុតហើយ
 // - បន្ថែម / កែ / លុប / បន្តកិច្ចសន្យា · Export Excel(CSV) · ព្រីន
+// - ឯកសារភ្ជាប់ (PDF/រូបភាពស្កេនកិច្ចសន្យា) ក្នុង Storage ឯកជន bucket contract-files · បើកតាម signed URL ៥ នាទី
 // - ទិន្នន័យក្នុងតារាង work_contracts (រត់ contracts.sql មុន)
 // ត្រូវផ្ទុកក្រោយ script.js
 // ===========================================================================
@@ -9,6 +10,9 @@
   'use strict';
 
   const WARN_KEY = 'contract_warn_days_v1';
+  const BUCKET = 'contract-files';
+  const MAX_MB = 10;
+  const OK_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
   const TYPE_LABELS = { fixed: 'កំណត់រយៈពេល (FDC)', undetermined: 'មិនកំណត់រយៈពេល (UDC)' };
   const STATUS_LABELS = { active: 'កំពុងដំណើរការ', soon: 'ជិតផុតកំណត់', expired: 'ផុតកំណត់ហើយ', renewed: 'បានបន្តរួច', ended: 'បានបញ្ចប់', none: 'គ្មានកិច្ចសន្យា' };
   const STATUS_CLASS = { active: 'active', soon: 'pending', expired: 'inactive', renewed: 'active', ended: 'inactive', none: 'inactive' };
@@ -127,6 +131,7 @@
         <td>${leftTxt}</td>
         <td><span class="badge ${STATUS_CLASS[st]}">${STATUS_LABELS[st]}</span></td>
         <td style="max-width:200px;white-space:normal;font-size:.72rem;color:var(--text-muted);">${c ? esc(c.note || '') : ''}</td>
+        <td>${c ? `<button class="secondary" data-ct-files="${c.id}" title="ឯកសារកិច្ចសន្យា">📎 ${(Array.isArray(c.files) ? c.files : []).length}</button>` : '-'}</td>
         <td style="white-space:nowrap;">${act}</td></tr>`;
     }).join('');
   }
@@ -153,6 +158,7 @@
           <label>ផុតកំណត់<input type="date" id="ctEnd" style="${fld}" value="${esc(c.end_date || '')}"></label>
           <label>ថ្ងៃចុះហត្ថលេខា<input type="date" id="ctSigned" style="${fld}" value="${esc(c.signed_date || '')}"></label>
           <label style="grid-column:1/3">កំណត់ចំណាំ<textarea id="ctNote" rows="2" style="${fld}">${esc(c.note || '')}</textarea></label>
+          <label style="grid-column:1/3">📎 ឯកសារភ្ជាប់ (PDF/រូបភាពស្កេន ≤ ${MAX_MB} MB — មិនចាំបាច់)<input type="file" id="ctFiles" multiple accept="application/pdf,image/*" style="${fld}"></label>
         </div>
         <div id="ctErr" style="color:#dc2626;font-size:.8rem;margin-top:8px;"></div>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
@@ -185,20 +191,29 @@
       if (row.contract_type === 'fixed' && !row.end_date) { g('ctErr').textContent = 'សូមបញ្ចូលថ្ងៃផុតកំណត់ ឬរយៈពេល (ខែ)'; return; }
       if (row.end_date && row.end_date < row.start_date) { g('ctErr').textContent = 'ថ្ងៃផុតកំណត់មុនថ្ងៃចាប់ផ្តើម'; return; }
       g('ctSave').disabled = true;
-      try { await opts.onSave(row); wrap.remove(); await load(); render(); }
-      catch (err) { g('ctErr').textContent = 'រក្សាទុកមិនបានជោគជ័យ៖ ' + (err.message || err); g('ctSave').disabled = false; }
+      try {
+        const id = await opts.onSave(row);
+        await load();
+        const fl = g('ctFiles').files;
+        if (fl.length) {
+          try { await uploadFiles(id, fl); await load(); }
+          catch (err) { render(); g('ctErr').textContent = 'កិច្ចសន្យារក្សាទុករួច តែឯកសារផ្ញើមិនបាន៖ ' + (err.message || err) + ' — សាកល្បងម្តងទៀតតាមប៊ូតុង 📎 ក្នុងតារាង'; g('ctSave').disabled = false; g('ctSave').textContent = 'បិទ'; g('ctSave').onclick = () => wrap.remove(); return; }
+        }
+        wrap.remove(); render();
+      } catch (err) { g('ctErr').textContent = 'រក្សាទុកមិនបានជោគជ័យ៖ ' + (err.message || err); g('ctSave').disabled = false; }
     };
   }
 
   const q = () => supabaseClient.from('work_contracts');
   async function must(p) { const { error } = await p; if (error) throw error; }
+  async function insertRow(row) { const { data, error } = await q().insert(row).select('id').single(); if (error) throw error; return data.id; }
 
   function addContract(employeeId) {
-    openForm({ title: '➕ បន្ថែមកិច្ចសន្យា', employeeId, onSave: row => must(q().insert(row)) });
+    openForm({ title: '➕ បន្ថែមកិច្ចសន្យា', employeeId, onSave: insertRow });
   }
   function editContract(id) {
     const c = contracts.find(x => x.id === id); if (!c) return;
-    openForm({ title: '✏️ កែកិច្ចសន្យា', contract: c, lockEmp: true, onSave: row => must(q().update(row).eq('id', id)) });
+    openForm({ title: '✏️ កែកិច្ចសន្យា', contract: c, lockEmp: true, onSave: async row => { await must(q().update(row).eq('id', id)); return id; } });
   }
   function renewContract(id) {
     const c = contracts.find(x => x.id === id); if (!c) return;
@@ -208,14 +223,103 @@
       title: '🔄 បន្តកិច្ចសន្យា (កិច្ចសន្យាចាស់នឹងត្រូវកត់ជា «បានបន្តរួច»)',
       contract: { employee_id: c.employee_id, contract_type: c.contract_type, start_date: start, months, end_date: c.contract_type === 'fixed' ? endFromMonths(start, months) : null, contract_no: '', note: '' },
       lockEmp: true,
-      onSave: async row => { await must(q().insert(row)); await must(q().update({ status: 'renewed', updated_at: new Date().toISOString() }).eq('id', id)); }
+      onSave: async row => { const nid = await insertRow(row); await must(q().update({ status: 'renewed', updated_at: new Date().toISOString() }).eq('id', id)); return nid; }
     });
   }
   async function delContract(id) {
     if (!(await customConfirm('លុបកិច្ចសន្យានេះ?'))) return;
+    const old = contracts.find(x => x.id === id);
+    const paths = (old && Array.isArray(old.files) ? old.files : []).map(f => f.path);
     const { error } = await q().delete().eq('id', id);
     if (error) { customAlert('លុបមិនបានជោគជ័យ៖ ' + error.message); return; }
+    if (paths.length) { try { await supabaseClient.storage.from(BUCKET).remove(paths); } catch (e) { console.warn('remove files failed', e); } }
     await load(); render();
+  }
+
+  // ---- ឯកសារភ្ជាប់ ----
+  const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+
+  async function uploadFiles(contractId, fileList) {
+    const c = contracts.find(x => x.id === contractId);
+    const files = Array.isArray(c && c.files) ? c.files.slice() : [];
+    const added = [];
+    let i = 0;
+    for (const f of Array.from(fileList)) {
+      if (!OK_TYPES.includes(f.type)) throw new Error(`"${f.name}" ប្រភេទមិនអនុញ្ញាត (ត្រឹមតែ PDF, JPG, PNG, WEBP)`);
+      if (f.size > MAX_MB * 1048576) throw new Error(`"${f.name}" ធំជាង ${MAX_MB} MB`);
+      const ext = (f.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'bin';
+      const path = `${contractId}/${Date.now()}_${i++}.${ext}`;       // ឈ្មោះសុវត្ថិភាព (ឈ្មោះដើមរក្សាក្នុង metadata)
+      const { error } = await supabaseClient.storage.from(BUCKET).upload(path, f, { contentType: f.type, upsert: false });
+      if (error) throw error;
+      added.push({ path, name: f.name, size: f.size, type: f.type, uploaded_at: new Date().toISOString() });
+    }
+    const { error } = await q().update({ files: files.concat(added), updated_at: new Date().toISOString() }).eq('id', contractId);
+    if (error) {                                                      // លុបឯកសារដែលទើបផ្ញើ បើកត់ត្រាមិនបាន
+      await supabaseClient.storage.from(BUCKET).remove(added.map(a => a.path));
+      throw error;
+    }
+  }
+
+  async function openFile(path) {
+    const { data, error } = await supabaseClient.storage.from(BUCKET).createSignedUrl(path, 300);
+    if (error || !data) { customAlert('បើកឯកសារមិនបាន៖ ' + ((error && error.message) || '')); return; }
+    window.open(data.signedUrl, '_blank', 'noopener');
+  }
+
+  function openFilesDialog(contractId) {
+    $('ctFilesModal')?.remove();
+    const c = contracts.find(x => x.id === contractId); if (!c) return;
+    const e = employees.find(x => x.id === c.employee_id);
+    const wrap = document.createElement('div');
+    wrap.id = 'ctFilesModal';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto;';
+    const draw = () => {
+      const cur = contracts.find(x => x.id === contractId) || c;
+      const list = Array.isArray(cur.files) ? cur.files : [];
+      wrap.innerHTML = `
+      <div style="background:var(--card-bg,#fff);color:var(--text,#111827);border-radius:14px;width:min(560px,100%);padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.3);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <strong>📎 ឯកសារកិច្ចសន្យា — ${esc(e ? e.name : '')} (${esc(cur.start_date)})</strong>
+          <button type="button" class="secondary" id="cfClose">✕</button>
+        </div>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px;">
+          ${list.length ? list.map((f, i) => `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:6px 10px;">
+              <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${f.type === 'application/pdf' ? '📄' : '🖼'} ${esc(f.name)} <span style="color:var(--text-muted,#64748b);font-size:.72rem;">${fmtSize(f.size || 0)} · ${esc((f.uploaded_at || '').slice(0, 10))}</span></span>
+              <span style="white-space:nowrap;"><button type="button" data-cf-open="${i}">👁 បើក</button> <button type="button" class="danger" data-cf-del="${i}">🗑</button></span>
+            </div>`).join('') : '<div style="color:var(--text-muted,#64748b);font-size:.85rem;">មិនទាន់មានឯកសារទេ</div>'}
+        </div>
+        <div style="margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input type="file" id="cfInput" multiple accept="application/pdf,image/*" style="flex:1;min-width:200px;">
+          <button type="button" id="cfUpload">⬆ ផ្ញើឯកសារ</button>
+        </div>
+        <div style="font-size:.72rem;color:var(--text-muted,#64748b);margin-top:6px;">PDF, JPG, PNG, WEBP · ≤ ${MAX_MB} MB ក្នុងមួយឯកសារ · រក្សាទុកជាឯកជន (បើកតាមតំណបណ្តោះអាសន្ន ៥ នាទី)</div>
+        <div id="cfErr" style="color:#dc2626;font-size:.8rem;margin-top:6px;"></div>
+      </div>`;
+      const g = id => wrap.querySelector('#' + id);
+      g('cfClose').onclick = () => { wrap.remove(); render(); };
+      g('cfUpload').onclick = async () => {
+        const fl = g('cfInput').files;
+        if (!fl.length) { g('cfErr').textContent = 'សូមជ្រើសឯកសារ'; return; }
+        g('cfUpload').disabled = true; g('cfUpload').textContent = 'កំពុងផ្ញើ...';
+        try { await uploadFiles(contractId, fl); await load(); draw(); }
+        catch (err) { g('cfErr').textContent = 'ផ្ញើមិនបានជោគជ័យ៖ ' + (err.message || err); g('cfUpload').disabled = false; g('cfUpload').textContent = '⬆ ផ្ញើឯកសារ'; }
+      };
+      wrap.querySelectorAll('[data-cf-open]').forEach(b => b.onclick = () => openFile(list[+b.dataset.cfOpen].path));
+      wrap.querySelectorAll('[data-cf-del]').forEach(b => b.onclick = async () => {
+        const f = list[+b.dataset.cfDel];
+        if (!(await customConfirm(`លុបឯកសារ "${f.name}"?`))) return;
+        const rm = await supabaseClient.storage.from(BUCKET).remove([f.path]);
+        if (rm.error) { g('cfErr').textContent = 'លុបមិនបាន៖ ' + rm.error.message; return; }
+        const next = list.filter((_, i) => i !== +b.dataset.cfDel);
+        const { error } = await q().update({ files: next, updated_at: new Date().toISOString() }).eq('id', contractId);
+        if (error) { g('cfErr').textContent = 'កត់ត្រាមិនបាន៖ ' + error.message; return; }
+        await load(); draw();
+      });
+    };
+    draw();
+    document.body.appendChild(wrap);
+    wrap.addEventListener('mousedown', ev => { if (ev.target === wrap) { wrap.remove(); render(); } });
   }
 
   // ---- export ----
@@ -270,7 +374,7 @@
     <br>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>អត្តលេខ</th><th>បុគ្គលិក</th><th>ផ្នែក</th><th>ប្រភេទ</th><th>ចាប់ផ្តើម</th><th>ផុតកំណត់</th><th>នៅសល់</th><th>ស្ថានភាព</th><th>ចំណាំ</th><th>សកម្មភាព</th></tr></thead>
+        <thead><tr><th>អត្តលេខ</th><th>បុគ្គលិក</th><th>ផ្នែក</th><th>ប្រភេទ</th><th>ចាប់ផ្តើម</th><th>ផុតកំណត់</th><th>នៅសល់</th><th>ស្ថានភាព</th><th>ចំណាំ</th><th>ឯកសារ</th><th>សកម្មភាព</th></tr></thead>
         <tbody id="ctBody"></tbody>
       </table>
       <div class="empty-state" id="ctEmpty" style="display:none;">គ្មានទិន្នន័យ</div>
@@ -306,6 +410,7 @@
       else if (t.dataset.ctEdit) editContract(t.dataset.ctEdit);
       else if (t.dataset.ctRenew) renewContract(t.dataset.ctRenew);
       else if (t.dataset.ctDel) delContract(t.dataset.ctDel);
+      else if (t.dataset.ctFiles) openFilesDialog(t.dataset.ctFiles);
     });
     if (typeof showTab === 'function') {
       const orig = showTab;
