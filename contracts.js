@@ -266,6 +266,15 @@
     window.open(data.signedUrl, '_blank', 'noopener');
   }
 
+  // ទាញយក (save) ឯកសារ ដោយប្រើឈ្មោះដើម — Content-Disposition: attachment តាម signed URL
+  async function downloadFile(f) {
+    const { data, error } = await supabaseClient.storage.from(BUCKET).createSignedUrl(f.path, 300, { download: f.name || true });
+    if (error || !data) throw new Error((error && error.message) || 'មិនអាចបង្កើតតំណ');
+    const a = document.createElement('a');
+    a.href = data.signedUrl; a.download = f.name || ''; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
   function openFilesDialog(contractId) {
     $('ctFilesModal')?.remove();
     const c = contracts.find(x => x.id === contractId); if (!c) return;
@@ -286,9 +295,10 @@
           ${list.length ? list.map((f, i) => `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:6px 10px;">
               <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${f.type === 'application/pdf' ? '📄' : '🖼'} ${esc(f.name)} <span style="color:var(--text-muted,#64748b);font-size:.72rem;">${fmtSize(f.size || 0)} · ${esc((f.uploaded_at || '').slice(0, 10))}</span></span>
-              <span style="white-space:nowrap;"><button type="button" data-cf-open="${i}">👁 បើក</button> <button type="button" class="danger" data-cf-del="${i}">🗑</button></span>
+              <span style="white-space:nowrap;"><button type="button" data-cf-open="${i}">👁 បើក</button> <button type="button" class="secondary" data-cf-dl="${i}">⬇ ទាញយក</button> <button type="button" class="danger" data-cf-del="${i}">🗑</button></span>
             </div>`).join('') : '<div style="color:var(--text-muted,#64748b);font-size:.85rem;">មិនទាន់មានឯកសារទេ</div>'}
         </div>
+        ${list.length > 1 ? '<div style="margin-top:10px;"><button type="button" class="secondary" id="cfDlAll">⬇ ទាញយកទាំងអស់ (' + list.length + ')</button></div>' : ''}
         <div style="margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <input type="file" id="cfInput" multiple accept="application/pdf,image/*" style="flex:1;min-width:200px;">
           <button type="button" id="cfUpload">⬆ ផ្ញើឯកសារ</button>
@@ -306,6 +316,16 @@
         catch (err) { g('cfErr').textContent = 'ផ្ញើមិនបានជោគជ័យ៖ ' + (err.message || err); g('cfUpload').disabled = false; g('cfUpload').textContent = '⬆ ផ្ញើឯកសារ'; }
       };
       wrap.querySelectorAll('[data-cf-open]').forEach(b => b.onclick = () => openFile(list[+b.dataset.cfOpen].path));
+      wrap.querySelectorAll('[data-cf-dl]').forEach(b => b.onclick = async () => {
+        try { await downloadFile(list[+b.dataset.cfDl]); } catch (err) { g('cfErr').textContent = 'ទាញយកមិនបាន៖ ' + (err.message || err); }
+      });
+      const dlAll = wrap.querySelector('#cfDlAll');
+      if (dlAll) dlAll.onclick = async () => {
+        dlAll.disabled = true;
+        try { for (const f of list) { await downloadFile(f); await new Promise(r => setTimeout(r, 500)); } }
+        catch (err) { g('cfErr').textContent = 'ទាញយកមិនបាន៖ ' + (err.message || err); }
+        dlAll.disabled = false;
+      };
       wrap.querySelectorAll('[data-cf-del]').forEach(b => b.onclick = async () => {
         const f = list[+b.dataset.cfDel];
         if (!(await customConfirm(`លុបឯកសារ "${f.name}"?`))) return;
