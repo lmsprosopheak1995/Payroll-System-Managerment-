@@ -2,6 +2,7 @@
 // contracts.js — តាមដានកិច្ចសន្យាការងារ (Admin)
 // - ផ្ទាំង "កិច្ចសន្យាការងារ" ក្រោមម៉ឺនុយ Payrolls · ស្លាកជូនដំណឹងជិតផុត/ផុតហើយ
 // - បន្ថែម / កែ / លុប / បន្តកិច្ចសន្យា · Export Excel(CSV) · ព្រីន
+// - បន្ថែមបុគ្គលិកថ្មី៖ ជ្រើសកិច្ចសន្យា ២/៣/៦/១២ ខែ ឬមិនកំណត់ → បង្កើតក្នុងផ្ទាំងនេះស្វ័យប្រវត្តិ
 // - 📄 បង្កើតឯកសារកិច្ចសន្យា (គំរូអត្ថបទ + ទិន្នន័យបុគ្គលិក) ព្រីន/PDF/Word
 // - ឯកសារភ្ជាប់ (PDF/រូបភាពស្កេនកិច្ចសន្យា) ក្នុង Storage ឯកជន bucket contract-files · បើកតាម signed URL ៥ នាទី
 // - ទិន្នន័យក្នុងតារាង work_contracts (រត់ contracts.sql មុន)
@@ -527,6 +528,87 @@
     setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }, 400);
   }
 
+  // =========================================================================
+  // បន្ថែមបុគ្គលិកថ្មី → ជ្រើសរយៈពេលកិច្ចសន្យា (២/៣/៦/១២ ខែ ឬមិនកំណត់) → បង្កើតកិច្ចសន្យាស្វ័យប្រវត្តិ
+  // =========================================================================
+  const NEW_EMP_OPTIONS = [['0', 'គ្មាន (មិនបង្កើតកិច្ចសន្យា)'], ['2', '២ ខែ'], ['3', '៣ ខែ'], ['6', '៦ ខែ'], ['12', '១២ ខែ'], ['udc', 'មិនកំណត់រយៈពេល (UDC)']];
+  const NEW_EMP_DEFAULT = '3';
+
+  function newEmpPreview() {
+    const box = $('ctNewBox'); if (!box) return;
+    const v = $('ctNewMonths').value, start = ($('empStartDate') || {}).value;
+    const out = $('ctNewPreview');
+    if (v === '0') { out.textContent = ''; return; }
+    if (!start) { out.textContent = '⚠️ សូមបញ្ចូល "ថ្ងៃចូលធ្វើការ" ខាងលើ ទើបបង្កើតកិច្ចសន្យាបាន'; out.style.color = '#d97706'; return; }
+    out.style.color = 'var(--text-muted,#64748b)';
+    out.textContent = v === 'udc' ? `កិច្ចសន្យាមិនកំណត់រយៈពេល ចាប់ពី ${dmy(start)}` : `កិច្ចសន្យា ${v} ខែ៖ ${dmy(start)} → ${dmy(endFromMonths(start, parseInt(v, 10)))}`;
+  }
+
+  function injectNewEmpUi() {
+    if ($('ctNewBox')) return;
+    const sd = $('empStartDate'); if (!sd) return;
+    const grp = sd.closest('.form-group');
+    const row = grp && grp.parentElement;
+    if (!row) return;
+    const box = document.createElement('div');
+    box.id = 'ctNewBox';
+    box.innerHTML = `
+      <div class="emp-section">កិច្ចសន្យាការងារ <span style="font-weight:400;font-size:.72rem;color:var(--text-muted,#64748b);">(បង្កើតក្នុងផ្ទាំង «កិច្ចសន្យាការងារ» ស្វ័យប្រវត្តិ)</span></div>
+      <div class="form-group" style="margin-top:6px;">
+        <label>រយៈពេលកិច្ចសន្យា</label>
+        <select id="ctNewMonths">${NEW_EMP_OPTIONS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
+        <small id="ctNewPreview" style="display:block;margin-top:4px;font-size:.72rem;"></small>
+      </div>`;
+    row.insertAdjacentElement('afterend', box);
+    $('ctNewMonths').value = NEW_EMP_DEFAULT;
+    $('ctNewMonths').addEventListener('change', newEmpPreview);
+    sd.addEventListener('input', newEmpPreview);
+    sd.addEventListener('change', newEmpPreview);
+    newEmpPreview();
+
+    // បង្ហាញតែពេលបន្ថែមថ្មី (មិនមែនពេលកែ)
+    if (typeof openAddModal === 'function') {
+      const oa = openAddModal;
+      window.openAddModal = function () { oa.apply(this, arguments); box.style.display = ''; $('ctNewMonths').value = NEW_EMP_DEFAULT; newEmpPreview(); };
+    }
+    if (typeof openEditModal === 'function') {
+      const oe = openEditModal;
+      window.openEditModal = function () { oe.apply(this, arguments); box.style.display = 'none'; };
+    }
+
+    // បង្កើតកិច្ចសន្យា បន្ទាប់ពីរក្សាទុកបុគ្គលិកថ្មីជោគជ័យ
+    if (typeof upsertEmployee === 'function') {
+      const orig = upsertEmployee;
+      window.upsertEmployee = async function (emp) {
+        const isNew = (typeof editingId !== 'undefined') && !editingId && box.style.display !== 'none';
+        const choice = $('ctNewMonths') ? $('ctNewMonths').value : '0';
+        const ok = await orig.apply(this, arguments);
+        if (ok && isNew && choice !== '0') autoCreateContract(emp, choice);
+        return ok;
+      };
+    }
+  }
+
+  async function autoCreateContract(emp, choice) {
+    try {
+      const start = emp.startDate || '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) { customAlert(`បានរក្សាទុកបុគ្គលិក "${emp.name}" ប៉ុន្តែមិនបានបង្កើតកិច្ចសន្យា ព្រោះមិនទាន់មាន "ថ្ងៃចូលធ្វើការ"។ សូមបន្ថែមក្នុងផ្ទាំង «កិច្ចសន្យាការងារ»។`); return; }
+      const months = choice === 'udc' ? null : parseInt(choice, 10);
+      const row = {
+        employee_id: emp.id, contract_type: choice === 'udc' ? 'undetermined' : 'fixed',
+        start_date: start, months, end_date: choice === 'udc' ? null : endFromMonths(start, months),
+        status: 'active', note: 'បង្កើតស្វ័យប្រវត្តិពេលបន្ថែមបុគ្គលិកថ្មី', updated_at: new Date().toISOString()
+      };
+      const { error } = await q().insert(row);
+      if (error) throw error;
+      await load();
+      if ($('ctBody')) render();
+    } catch (err) {
+      console.error('auto contract failed', err);
+      customAlert(`បានរក្សាទុកបុគ្គលិក "${emp.name}" ប៉ុន្តែបង្កើតកិច្ចសន្យាស្វ័យប្រវត្តិមិនបាន៖ ${(err && err.message) || err}។ សូមបន្ថែមដោយដៃក្នុងផ្ទាំង «កិច្ចសន្យាការងារ» (ពិនិត្យថាបានរត់ contracts.sql)។`);
+    }
+  }
+
   // ---- tab ----
   function buildTab() {
     if ($('contractsTab')) return;
@@ -574,6 +656,7 @@
 
   function init() {
     buildTab();
+    injectNewEmpUi();
     $('ctWarn').value = warnDays;
     ['ctView', 'ctFilter'].forEach(id => $(id).addEventListener('change', render));
     $('ctSearch').addEventListener('input', render);
