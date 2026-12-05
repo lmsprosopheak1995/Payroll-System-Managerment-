@@ -2,6 +2,8 @@
 // contracts.js — តាមដានកិច្ចសន្យាការងារ (Admin)
 // - ផ្ទាំង "កិច្ចសន្យាការងារ" ក្រោមម៉ឺនុយ Payrolls · ស្លាកជូនដំណឹងជិតផុត/ផុតហើយ
 // - បន្ថែម / កែ / លុប / បន្តកិច្ចសន្យា · Export Excel(CSV) · ព្រីន
+// - 🚪 មិនបន្តកិច្ចសន្យា (បុគ្គលិក/ក្រុមហ៊ុន) + ប៉ាន់ស្មានប្រាក់បំណាច់ ៥% + កំណត់ជា «ឈប់បម្រើការ» ស្វ័យប្រវត្តិ
+// - បង្កើតកិច្ចសន្យាបន្ទាប់ស្វ័យប្រវត្តិ ពេលផុតកំណត់ (ផែនការ «បន្ទាប់ពីផុត» ក្នុងកិច្ចសន្យានីមួយៗ) + ព្រមានបើ FDC សរុប > ២ ឆ្នាំ
 // - បន្ថែមបុគ្គលិកថ្មី៖ ជ្រើសកិច្ចសន្យា ២/៣/៦/១២ ខែ ឬមិនកំណត់ → បង្កើតក្នុងផ្ទាំងនេះស្វ័យប្រវត្តិ
 // - 📄 បង្កើតឯកសារកិច្ចសន្យា (គំរូអត្ថបទ + ទិន្នន័យបុគ្គលិក) ព្រីន/PDF/Word
 // - ឯកសារភ្ជាប់ (PDF/រូបភាពស្កេនកិច្ចសន្យា) ក្នុង Storage ឯកជន bucket contract-files · បើកតាម signed URL ៥ នាទី
@@ -56,6 +58,7 @@
     if (error) { loadError = error; contracts = []; console.error('load contracts failed', error); }
     else { loadError = null; contracts = data || []; }
     updateBadge();
+    if (!loadError) await processAutoNext();
   }
 
   function currentList() {            // កិច្ចសន្យាបច្ចុប្បន្នរបស់បុគ្គលិកម្នាក់ៗ (ថ្មីបំផុត មិនទាន់ត្រូវបានបន្ត)
@@ -80,6 +83,70 @@
     if (!b) { b = document.createElement('span'); b.className = 'ct-badge'; b.style.cssText = 'margin-left:6px;background:#dc2626;color:#fff;border-radius:10px;padding:0 6px;font-size:.68rem;'; nav.appendChild(b); }
     b.textContent = n;
   }
+
+  // ---- បង្កើតកិច្ចសន្យាបន្ទាប់ស្វ័យប្រវត្តិ ពេលកិច្ចសន្យាផុត (ដំណើរការពេល admin បើកកម្មវិធី/ផ្ទាំងនេះ) ----
+  const END_REASONS = { employee_declines: 'បុគ្គលិកមិនបន្ត', company_declines: 'ក្រុមហ៊ុនមិនបន្ត', other: 'ផ្សេងៗ' };
+  let autoBusy = false;
+  async function processAutoNext() {
+    if (autoBusy || typeof employees === 'undefined' || !employees.length) return;
+    autoBusy = true;
+    const created = [], deactivated = [];
+    try {
+      // កិច្ចសន្យាដែលបានសម្រេច «មិនបន្ត» → កំណត់បុគ្គលិកជា «ឈប់បម្រើការ» ក្រោយថ្ងៃធ្វើការចុងក្រោយ
+      for (const c of contracts.filter(x => x.status === 'ended' && x.deactivate_emp && x.last_day && x.last_day < today())) {
+        const emp = employees.find(e => e.id === c.employee_id);
+        if (!emp || emp.status !== 'active') { await q().update({ deactivate_emp: false }).eq('id', c.id); continue; }
+        const prev = emp.status;
+        emp.status = 'inactive';
+        if (typeof renderAll === 'function') renderAll();
+        if (typeof upsertEmployee === 'function' && !(await upsertEmployee(emp))) { emp.status = prev; if (typeof renderAll === 'function') renderAll(); continue; }
+        await q().update({ deactivate_emp: false, updated_at: new Date().toISOString() }).eq('id', c.id);
+        deactivated.push(`${emp.name} (${END_REASONS[c.end_reason] || 'មិនបន្ត'}, ថ្ងៃចុងក្រោយ ${dmy(c.last_day)})`);
+      }
+      for (let round = 0; round < 6; round++) {
+        const due = contracts.filter(c => c.status === 'active' && c.contract_type === 'fixed' && c.end_date && c.end_date < today() &&
+          c.auto_next && c.auto_next !== 'none' &&
+          !contracts.some(o => o.employee_id === c.employee_id && o.id !== c.id && (o.start_date || '') > (c.start_date || '')));
+        if (!due.length) break;
+        let did = false;
+        for (const c of due) {
+          const emp = employees.find(e => e.id === c.employee_id);
+          if (!emp || emp.status !== 'active') continue;                    // មិនបង្កើតសម្រាប់អ្នកឈប់
+          const start = addDays(c.end_date, 1);
+          const udc = c.auto_next === 'udc', months = udc ? null : parseInt(c.auto_next, 10);
+          const row = {
+            employee_id: c.employee_id, contract_type: udc ? 'undetermined' : 'fixed', start_date: start, months,
+            end_date: udc ? null : endFromMonths(start, months), status: 'active', auto_next: 'none', auto_created: true,
+            note: `បង្កើតស្វ័យប្រវត្តិ បន្តពីកិច្ចសន្យា ${dmy(c.start_date)} → ${dmy(c.end_date)} (ត្រូវចុះហត្ថលេខា)`, updated_at: new Date().toISOString()
+          };
+          const ins = await q().insert(row);
+          if (ins.error) { console.warn('auto-next insert failed', ins.error); continue; }   // ឧ. ស្ទួន (unique index) → រំលង
+          await q().update({ status: 'renewed', updated_at: new Date().toISOString() }).eq('id', c.id);
+          created.push(`${emp.name}៖ ${udc ? 'មិនកំណត់រយៈពេល' : months + ' ខែ'} ចាប់ពី ${dmy(start)}`);
+          did = true;
+        }
+        const r = await q().select('*').order('end_date', { ascending: true, nullsFirst: false });
+        if (!r.error) contracts = r.data || [];
+        if (!did) break;
+      }
+    } catch (err) { console.error('processAutoNext failed', err); }
+    autoBusy = false;
+    if (deactivated.length) {
+      const r2 = await q().select('*').order('end_date', { ascending: true, nullsFirst: false });
+      if (!r2.error) contracts = r2.data || contracts;
+      updateBadge();
+      if ($('ctBody')) render();
+      customAlert('🚪 បានកំណត់បុគ្គលិកជា «ឈប់បម្រើការ» ' + deactivated.length + ' ៖\n' + deactivated.join('\n') + '\n\nសូមទូទាត់ប្រាក់បៀវត្សន៍ចុងក្រោយ និងប្រាក់បំណាច់តាមដៃ។');
+    }
+    if (created.length) {
+      updateBadge();
+      if ($('ctBody')) render();
+      customAlert('🤖 បានបង្កើតកិច្ចសន្យាបន្ទាប់ស្វ័យប្រវត្តិ ' + created.length + ' ៖\n' + created.join('\n') + '\n\n⚠️ សូមបោះពុម្ពឯកសារ ឱ្យចុះហត្ថលេខា (ប៊ូតុង 📄) — ការមិនចុះកិច្ចសន្យាថ្មី ហើយបន្តធ្វើការ អាចត្រូវចាត់ទុកជាកិច្ចសន្យាមិនកំណត់រយៈពេល។');
+    }
+  }
+
+  const fdcMonthsTotal = empId => contracts.filter(c => c.employee_id === empId && c.contract_type === 'fixed' && c.start_date && c.end_date)
+    .reduce((s2, c) => s2 + (diffDays(c.start_date, c.end_date) + 1) / 30.4375, 0);
 
   // ---- render ----
   function rowsFor(view, filter, q) {
@@ -124,14 +191,15 @@
       const left = c ? daysLeft(c) : null;
       const leftTxt = c == null ? '-' : left == null ? '∞' : left < 0 ? `ហួស ${-left} ថ្ងៃ` : `${left} ថ្ងៃ`;
       const act = c
-        ? `<button data-ct-renew="${c.id}" title="បន្តកិច្ចសន្យា">🔄 បន្ត</button> <button class="secondary" data-ct-doc="${c.id}" title="បង្កើតឯកសារកិច្ចសន្យា">📄</button> <button class="secondary" data-ct-edit="${c.id}">✏️</button> <button class="danger" data-ct-del="${c.id}">🗑</button>`
+        ? `<button data-ct-renew="${c.id}" title="បន្តកិច្ចសន្យា">🔄 បន្ត</button>${c.status === 'active' && c.contract_type === 'fixed' ? ` <button class="secondary" data-ct-end="${c.id}" title="មិនបន្តកិច្ចសន្យា (បុគ្គលិក ឬក្រុមហ៊ុន)">🚪 មិនបន្ត</button>` : ''} <button class="secondary" data-ct-doc="${c.id}" title="បង្កើតឯកសារកិច្ចសន្យា">📄</button> <button class="secondary" data-ct-edit="${c.id}">✏️</button> <button class="danger" data-ct-del="${c.id}">🗑</button>`
         : `<button data-ct-add="${e.id}">➕ បន្ថែម</button>`;
       return `<tr>
         <td>${esc(e.username || '-')}</td><td>${esc(e.name)}</td><td>${esc(e.dept || '-')}</td>
         <td>${c ? esc(TYPE_LABELS[c.contract_type] || c.contract_type) : '-'}</td>
         <td>${c ? esc(c.start_date) : '-'}</td><td>${c ? esc(c.end_date || '-') : '-'}</td>
         <td>${leftTxt}</td>
-        <td><span class="badge ${STATUS_CLASS[st]}">${STATUS_LABELS[st]}</span></td>
+        <td><span class="badge ${STATUS_CLASS[st]}">${STATUS_LABELS[st]}</span>${c && c.status === 'ended' && c.end_reason ? `<br><small style="font-size:.68rem;">${esc(END_REASONS[c.end_reason] || '')}${c.last_day ? ' · ថ្ងៃចុងក្រោយ ' + esc(dmy(c.last_day)) : ''}</small>` : ''}${c && c.auto_created && !c.signed_date ? '<br><span class="badge pending" title="បង្កើតស្វ័យប្រវត្តិ — ត្រូវបោះពុម្ព និងចុះហត្ថលេខា (បំពេញ «ថ្ងៃចុះហត្ថលេខា» ពេលចុះរួច)">🤖 ត្រូវចុះហត្ថលេខា</span>' : ''}${c && c.contract_type === 'fixed' && fdcMonthsTotal(c.employee_id) > 24.2 ? '<br><span class="badge inactive" title="FDC សរុបលើស ២ ឆ្នាំ ច្បាប់អាចចាត់ទុកជា UDC — សូមពិនិត្យជាមួយ MLVT/ផ្នែកច្បាប់">⚠️ FDC > ២ ឆ្នាំ</span>' : ''}</td>
+        <td style="font-size:.72rem;">${c && c.status === 'active' && c.contract_type === 'fixed' ? (c.auto_next && c.auto_next !== 'none' ? '➡ ' + esc(nextLabel(c.auto_next)) : '<span style="color:var(--text-muted)">-</span>') : '-'}</td>
         <td style="max-width:200px;white-space:normal;font-size:.72rem;color:var(--text-muted);">${c ? esc(c.note || '') : ''}</td>
         <td>${c ? `<button class="secondary" data-ct-files="${c.id}" title="ឯកសារកិច្ចសន្យា">📎 ${(Array.isArray(c.files) ? c.files : []).length}</button>` : '-'}</td>
         <td style="white-space:nowrap;">${act}</td></tr>`;
@@ -159,6 +227,7 @@
           <label>រយៈពេល (ខែ)<input type="number" id="ctMonths" min="1" style="${fld}" value="${c.months || ''}"></label>
           <label>ផុតកំណត់<input type="date" id="ctEnd" style="${fld}" value="${esc(c.end_date || '')}"></label>
           <label>ថ្ងៃចុះហត្ថលេខា<input type="date" id="ctSigned" style="${fld}" value="${esc(c.signed_date || '')}"></label>
+          <label style="grid-column:1/3">🤖 បន្ទាប់ពីកិច្ចសន្យានេះផុត<select id="ctNext" style="${fld}">${NEXT_OPTIONS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
           <label style="grid-column:1/3">កំណត់ចំណាំ<textarea id="ctNote" rows="2" style="${fld}">${esc(c.note || '')}</textarea></label>
           <label style="grid-column:1/3">📎 ឯកសារភ្ជាប់ (PDF/រូបភាពស្កេន ≤ ${MAX_MB} MB — មិនចាំបាច់)<input type="file" id="ctFiles" multiple accept="application/pdf,image/*" style="${fld}"></label>
         </div>
@@ -171,9 +240,10 @@
     document.body.appendChild(wrap);
     const g = id => wrap.querySelector('#' + id);
     g('ctType').value = c.contract_type || 'fixed';
+    g('ctNext').value = c.auto_next || 'none';
     const syncEnd = () => {
       const t = g('ctType').value;
-      g('ctMonths').disabled = g('ctEnd').disabled = (t === 'undetermined');
+      g('ctMonths').disabled = g('ctEnd').disabled = g('ctNext').disabled = (t === 'undetermined');
       if (t === 'fixed' && g('ctStart').value && parseInt(g('ctMonths').value, 10) > 0) g('ctEnd').value = endFromMonths(g('ctStart').value, parseInt(g('ctMonths').value, 10));
     };
     ['ctType', 'ctStart', 'ctMonths'].forEach(id => g(id).addEventListener('input', syncEnd));
@@ -187,7 +257,7 @@
         employee_id: g('ctEmp').value, contract_type: g('ctType').value, contract_no: g('ctNo').value.trim() || null,
         start_date: g('ctStart').value, months: parseInt(g('ctMonths').value, 10) || null,
         end_date: g('ctType').value === 'undetermined' ? null : (g('ctEnd').value || null),
-        signed_date: g('ctSigned').value || null, note: g('ctNote').value.trim() || null, updated_at: new Date().toISOString()
+        signed_date: g('ctSigned').value || null, note: g('ctNote').value.trim() || null, auto_next: (g('ctType').value === 'undetermined') ? 'none' : g('ctNext').value, updated_at: new Date().toISOString()
       };
       if (!row.employee_id || !row.start_date) { g('ctErr').textContent = 'សូមជ្រើសបុគ្គលិក និងថ្ងៃចាប់ផ្តើម'; return; }
       if (row.contract_type === 'fixed' && !row.end_date) { g('ctErr').textContent = 'សូមបញ្ចូលថ្ងៃផុតកំណត់ ឬរយៈពេល (ខែ)'; return; }
@@ -500,6 +570,82 @@
     wrap.addEventListener('mousedown', ev => { if (ev.target === wrap) wrap.remove(); });
   }
 
+  // ---- សម្រេច «មិនបន្ត» (បុគ្គលិក ឬក្រុមហ៊ុន) + ប៉ាន់ស្មានប្រាក់បំណាច់ចុងកិច្ចសន្យា ----
+  function monthsBetween(startISO, endISO) {
+    const out = [];
+    let y = +startISO.slice(0, 4), m = +startISO.slice(5, 7);
+    const ey = +endISO.slice(0, 4), em = +endISO.slice(5, 7);
+    while (y < ey || (y === ey && m <= em)) { out.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } }
+    return out;
+  }
+  function estimateSettlement(emp, c, lastDay) {
+    if (typeof summarizeEmpMonth !== 'function') return null;
+    const rows = monthsBetween(c.start_date, lastDay).map(mo => {
+      let t = null; try { t = summarizeEmpMonth(emp, mo); } catch (e) { /* ignore */ }
+      const total = t ? (+t.total || 0) + (+t.benefitsUSD || 0) : 0;      // TotalPay
+      return { mo, total: Math.round(total * 100) / 100 };
+    });
+    const sum = Math.round(rows.reduce((a, r) => a + r.total, 0) * 100) / 100;
+    return { rows, sum, five: Math.round(sum * 5) / 100 };
+  }
+
+  function openEndDialog(contractId) {
+    $('ctEndModal')?.remove();
+    const c = contracts.find(x => x.id === contractId); if (!c) return;
+    const e = employees.find(x => x.id === c.employee_id);
+    const wrap = document.createElement('div');
+    wrap.id = 'ctEndModal';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto;';
+    const fld = 'padding:7px 10px;border:1px solid var(--border,#cbd5e1);border-radius:8px;background:var(--card-bg,#fff);color:inherit;font:inherit;width:100%;box-sizing:border-box;';
+    const defLast = c.end_date || today();
+    wrap.innerHTML = `
+      <div style="background:var(--card-bg,#fff);color:var(--text,#111827);border-radius:14px;width:min(560px,100%);padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.3);">
+        <strong>🚪 មិនបន្តកិច្ចសន្យា — ${esc(e ? e.name : '')} (${esc(dmy(c.start_date))} → ${esc(dmy(c.end_date) || '∞')})</strong>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0;font-size:.85rem;">
+          <label style="display:flex;gap:4px;align-items:center;"><input type="radio" name="ctEndWho" value="employee_declines" checked> បុគ្គលិកមិនបន្ត</label>
+          <label style="display:flex;gap:4px;align-items:center;"><input type="radio" name="ctEndWho" value="company_declines"> ក្រុមហ៊ុនមិនបន្ត</label>
+          <label style="display:flex;gap:4px;align-items:center;"><input type="radio" name="ctEndWho" value="other"> ផ្សេងៗ</label>
+        </div>
+        <label style="font-size:.8rem;">ថ្ងៃធ្វើការចុងក្រោយ<input type="date" id="ctEndLast" style="${fld}" value="${esc(defLast)}"></label>
+        <label style="display:flex;gap:6px;align-items:center;margin:10px 0;font-size:.82rem;"><input type="checkbox" id="ctEndDeact" checked> កំណត់បុគ្គលិកជា «ឈប់បម្រើការ» ដោយស្វ័យប្រវត្តិ ក្រោយថ្ងៃធ្វើការចុងក្រោយ</label>
+        <label style="font-size:.8rem;">មូលហេតុ / កំណត់ចំណាំ<textarea id="ctEndNote" rows="2" style="${fld}"></textarea></label>
+        <div id="ctEndEst" style="margin-top:10px;border:1px dashed var(--border,#cbd5e1);border-radius:8px;padding:8px 10px;font-size:.78rem;"></div>
+        <div id="ctEndErr" style="color:#dc2626;font-size:.8rem;margin-top:6px;"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+          <button type="button" class="secondary" id="ctEndCancel">បោះបង់</button>
+          <button type="button" class="danger" id="ctEndSave">✓ បញ្ជាក់មិនបន្ត</button>
+        </div>
+      </div>`;
+    document.body.appendChild(wrap);
+    const g = id => wrap.querySelector('#' + id);
+    const money2 = n => '$' + n.toFixed(2);
+    const drawEst = () => {
+      const last = g('ctEndLast').value || defLast;
+      const est = e ? estimateSettlement(e, c, last) : null;
+      g('ctEndEst').innerHTML = !est
+        ? '<span style="color:var(--text-muted,#64748b)">មិនអាចប៉ាន់ស្មានប្រាក់បំណាច់បាន</span>'
+        : `<b>💵 ប៉ាន់ស្មានប្រាក់បំណាច់ចុងកិច្ចសន្យា (៥% នៃប្រាក់ឈ្នួលក្នុងរយៈពេលកិច្ចសន្យា)</b><br>
+           ${est.rows.map(r => `${esc(r.mo)}: ${money2(r.total)}`).join(' · ')}<br>
+           សរុប TotalPay <b>${money2(est.sum)}</b> → ៥% = <b>${money2(est.five)}</b>
+           <div style="color:var(--text-muted,#64748b);margin-top:4px;">ជាការប៉ាន់ស្មានពី TotalPay (រួមអត្ថប្រយោជន៍) តាមខែដែលប្រព័ន្ធមាន មិនមែនការគណនាផ្លូវការទេ។ ត្រូវបូកប្រាក់បៀវត្សចុងក្រោយ និងប្រាក់ច្បាប់ឆ្នាំដែលមិនទាន់ប្រើ (បើមាន) ហើយផ្ទៀងផ្ទាត់ជាមួយគណនេយ្យករ/MLVT ថាតើអនុវត្តលើករណីមិនបន្តនេះឬអត់។</div>`;
+    };
+    g('ctEndLast').addEventListener('change', drawEst);
+    drawEst();
+    g('ctEndCancel').onclick = () => wrap.remove();
+    wrap.addEventListener('mousedown', ev => { if (ev.target === wrap) wrap.remove(); });
+    g('ctEndSave').onclick = async () => {
+      const who = (wrap.querySelector('input[name=ctEndWho]:checked') || {}).value || 'other';
+      const last = g('ctEndLast').value;
+      if (!last) { g('ctEndErr').textContent = 'សូមបញ្ចូលថ្ងៃធ្វើការចុងក្រោយ'; return; }
+      const note = [c.note, `មិនបន្ត (${END_REASONS[who]})` + (g('ctEndNote').value.trim() ? ': ' + g('ctEndNote').value.trim() : '')].filter(Boolean).join(' | ');
+      g('ctEndSave').disabled = true;
+      const { error } = await q().update({ status: 'ended', end_reason: who, last_day: last, auto_next: 'none', deactivate_emp: g('ctEndDeact').checked, note, updated_at: new Date().toISOString() }).eq('id', contractId);
+      if (error) { g('ctEndErr').textContent = 'រក្សាទុកមិនបាន៖ ' + error.message; g('ctEndSave').disabled = false; return; }
+      wrap.remove();
+      await load(); render();
+    };
+  }
+
   // ---- export ----
   function matrix() {
     const rows = rowsFor($('ctView').value, $('ctFilter').value, ($('ctSearch').value || '').toLowerCase().trim());
@@ -531,8 +677,13 @@
   // =========================================================================
   // បន្ថែមបុគ្គលិកថ្មី → ជ្រើសរយៈពេលកិច្ចសន្យា (២/៣/៦/១២ ខែ ឬមិនកំណត់) → បង្កើតកិច្ចសន្យាស្វ័យប្រវត្តិ
   // =========================================================================
+  // ផែនការបន្ទាប់ពីកិច្ចសន្យាផុត៖ none = មិនបង្កើត · ២/៣/៦/១២ ខែ = FDC ថ្មី · udc = មិនកំណត់រយៈពេល
+  const NEXT_OPTIONS = [['none', 'មិនបង្កើតស្វ័យប្រវត្តិ'], ['2', 'FDC ២ ខែ'], ['3', 'FDC ៣ ខែ'], ['6', 'FDC ៦ ខែ'], ['12', 'FDC ១២ ខែ'], ['udc', 'មិនកំណត់រយៈពេល (UDC)']];
+  const nextLabel = v => (NEXT_OPTIONS.find(o => o[0] === v) || NEXT_OPTIONS[0])[1];
   const NEW_EMP_OPTIONS = [['0', 'គ្មាន (មិនបង្កើតកិច្ចសន្យា)'], ['2', '២ ខែ'], ['3', '៣ ខែ'], ['6', '៦ ខែ'], ['12', '១២ ខែ'], ['udc', 'មិនកំណត់រយៈពេល (UDC)']];
   const NEW_EMP_DEFAULT = '3';
+
+  let addModalOpen = false;
 
   function newEmpPreview() {
     const box = $('ctNewBox'); if (!box) return;
@@ -558,38 +709,47 @@
         <label>រយៈពេលកិច្ចសន្យា</label>
         <select id="ctNewMonths">${NEW_EMP_OPTIONS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
         <small id="ctNewPreview" style="display:block;margin-top:4px;font-size:.72rem;"></small>
+      </div>
+      <div class="form-group" id="ctNewNextGrp" style="margin-top:6px;">
+        <label>🤖 បន្ទាប់ពីផុតកំណត់ (បង្កើតកិច្ចសន្យាបន្ទាប់ស្វ័យប្រវត្តិ)</label>
+        <select id="ctNewNext">${NEXT_OPTIONS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
       </div>`;
     row.insertAdjacentElement('afterend', box);
     $('ctNewMonths').value = NEW_EMP_DEFAULT;
-    $('ctNewMonths').addEventListener('change', newEmpPreview);
+    $('ctNewMonths').addEventListener('change', () => { newEmpPreview(); $('ctNewNextGrp').style.display = ($('ctNewMonths').value === 'udc' || $('ctNewMonths').value === '0') ? 'none' : ''; });
     sd.addEventListener('input', newEmpPreview);
     sd.addEventListener('change', newEmpPreview);
     newEmpPreview();
 
     // បង្ហាញតែពេលបន្ថែមថ្មី (មិនមែនពេលកែ)
+    if (typeof closeModal === 'function') {
+      const oc = closeModal;
+      window.closeModal = function () { addModalOpen = false; return oc.apply(this, arguments); };
+    }
     if (typeof openAddModal === 'function') {
       const oa = openAddModal;
-      window.openAddModal = function () { oa.apply(this, arguments); box.style.display = ''; $('ctNewMonths').value = NEW_EMP_DEFAULT; newEmpPreview(); };
+      window.openAddModal = function () { addModalOpen = true; oa.apply(this, arguments); box.style.display = ''; $('ctNewMonths').value = NEW_EMP_DEFAULT; $('ctNewNext').value = 'none'; $('ctNewNextGrp').style.display = ''; newEmpPreview(); };
     }
     if (typeof openEditModal === 'function') {
       const oe = openEditModal;
-      window.openEditModal = function () { oe.apply(this, arguments); box.style.display = 'none'; };
+      window.openEditModal = function () { addModalOpen = false; oe.apply(this, arguments); box.style.display = 'none'; };
     }
 
     // បង្កើតកិច្ចសន្យា បន្ទាប់ពីរក្សាទុកបុគ្គលិកថ្មីជោគជ័យ
     if (typeof upsertEmployee === 'function') {
       const orig = upsertEmployee;
       window.upsertEmployee = async function (emp) {
-        const isNew = (typeof editingId !== 'undefined') && !editingId && box.style.display !== 'none';
+        const isNew = addModalOpen && (typeof editingId !== 'undefined') && !editingId && box.style.display !== 'none' && emp && emp.status === 'active';
         const choice = $('ctNewMonths') ? $('ctNewMonths').value : '0';
+        const nextChoice = $('ctNewNext') ? $('ctNewNext').value : 'none';
         const ok = await orig.apply(this, arguments);
-        if (ok && isNew && choice !== '0') autoCreateContract(emp, choice);
+        if (ok && isNew && choice !== '0') autoCreateContract(emp, choice, nextChoice);
         return ok;
       };
     }
   }
 
-  async function autoCreateContract(emp, choice) {
+  async function autoCreateContract(emp, choice, nextChoice) {
     try {
       const start = emp.startDate || '';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) { customAlert(`បានរក្សាទុកបុគ្គលិក "${emp.name}" ប៉ុន្តែមិនបានបង្កើតកិច្ចសន្យា ព្រោះមិនទាន់មាន "ថ្ងៃចូលធ្វើការ"។ សូមបន្ថែមក្នុងផ្ទាំង «កិច្ចសន្យាការងារ»។`); return; }
@@ -597,7 +757,7 @@
       const row = {
         employee_id: emp.id, contract_type: choice === 'udc' ? 'undetermined' : 'fixed',
         start_date: start, months, end_date: choice === 'udc' ? null : endFromMonths(start, months),
-        status: 'active', note: 'បង្កើតស្វ័យប្រវត្តិពេលបន្ថែមបុគ្គលិកថ្មី', updated_at: new Date().toISOString()
+        status: 'active', auto_next: choice === 'udc' ? 'none' : (nextChoice || 'none'), note: 'បង្កើតស្វ័យប្រវត្តិពេលបន្ថែមបុគ្គលិកថ្មី', updated_at: new Date().toISOString()
       };
       const { error } = await q().insert(row);
       if (error) throw error;
@@ -633,7 +793,7 @@
     <br>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>អត្តលេខ</th><th>បុគ្គលិក</th><th>ផ្នែក</th><th>ប្រភេទ</th><th>ចាប់ផ្តើម</th><th>ផុតកំណត់</th><th>នៅសល់</th><th>ស្ថានភាព</th><th>ចំណាំ</th><th>ឯកសារ</th><th>សកម្មភាព</th></tr></thead>
+        <thead><tr><th>អត្តលេខ</th><th>បុគ្គលិក</th><th>ផ្នែក</th><th>ប្រភេទ</th><th>ចាប់ផ្តើម</th><th>ផុតកំណត់</th><th>នៅសល់</th><th>ស្ថានភាព</th><th>បន្ទាប់ពីផុត</th><th>ចំណាំ</th><th>ឯកសារ</th><th>សកម្មភាព</th></tr></thead>
         <tbody id="ctBody"></tbody>
       </table>
       <div class="empty-state" id="ctEmpty" style="display:none;">គ្មានទិន្នន័យ</div>
@@ -672,6 +832,7 @@
       else if (t.dataset.ctDel) delContract(t.dataset.ctDel);
       else if (t.dataset.ctFiles) openFilesDialog(t.dataset.ctFiles);
       else if (t.dataset.ctDoc) openDocDialog(t.dataset.ctDoc);
+      else if (t.dataset.ctEnd) openEndDialog(t.dataset.ctEnd);
     });
     if (typeof showTab === 'function') {
       const orig = showTab;
