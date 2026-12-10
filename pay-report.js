@@ -339,4 +339,6 @@
   }
   addButton();
   window.openPayReport = openModal;
+  window.payReportRows = buildRows;                 // ប្រើក្នុង pay-reminder.js (ផ្ទៀងផ្ទាត់ + រំលឹក)
+  window.payReportSecondDate = secondPayDateOf;
 })();
