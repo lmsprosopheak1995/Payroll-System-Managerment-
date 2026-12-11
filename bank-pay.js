@@ -95,10 +95,11 @@
   const holidayWarn = () => (typeof holidaysAvailable !== 'undefined' && !holidaysAvailable) ? ' <small style="color:#b45309">⚠ មិនទាន់មានតារាងថ្ងៃបុណ្យ — មិនទាន់គិតថ្ងៃបុណ្យ</small>' : '';
   const dayDiff = (a, b) => Math.round((new Date(a + 'T00:00:00') - new Date(b + 'T00:00:00')) / 86400000);
   const KH_DOW = ['អាទិត្យ', 'ច័ន្ទ', 'អង្គារ', 'ពុធ', 'ព្រហស្បតិ៍', 'សុក្រ', 'សៅរ៍'];
-  function dueInfo(date) {
+  function dueInfo(date, allPaid) {
     const d = dayDiff(date, todayStr()), dow = new Date(date + 'T00:00:00').getDay();
-    const when = d > 0 ? `នៅសល់ ${d} ថ្ងៃ` : (d === 0 ? 'ថ្ងៃនេះ' : `ហួសកំណត់ ${-d} ថ្ងៃ`);
-    const color = d < 0 ? '#dc2626' : (d <= 3 ? '#b45309' : 'inherit');
+    // បើបានបើកគ្រប់គ្នារួច មិនបង្ហាញ «ហួសកំណត់» ទៀតទេ
+    const when = allPaid ? '✓ បានបើករួចទាំងអស់' : (d > 0 ? `នៅសល់ ${d} ថ្ងៃ` : (d === 0 ? 'ថ្ងៃនេះ' : `ហួសកំណត់ ${-d} ថ្ងៃ`));
+    const color = allPaid ? 'var(--success,#059669)' : (d < 0 ? '#dc2626' : (d <= 3 ? '#b45309' : 'inherit'));
     const wk = (dow === 0 || dow === 6) ? ` · ⚠ ត្រូវថ្ងៃ${KH_DOW[dow]} (ធនាគារអាចមិនដំណើរការ)` : '';
     return `<b>${esc(date)}</b> (ថ្ងៃ${KH_DOW[dow]}) · <span style="color:${color};font-weight:600">${when}</span>${wk}`;
   }
@@ -116,7 +117,13 @@
   const empOf = id => allEmps().find(e => e.id === id);
   const nameOf = id => { const e = empOf(id); return e ? e.name : id; };
   const userOf = id => { const e = empOf(id); return e ? (e.username || '') : ''; };
-  const fmtDT = v => (typeof pcFmtDT === 'function' ? pcFmtDT(v) : String(v || '').slice(0, 16).replace('T', ' '));
+  // ម៉ោងក្នុងមូលដ្ឋានទិន្នន័យជា UTC → បង្ហាញម៉ោងកម្ពុជា (Asia/Phnom_Penh, UTC+7) ឧ. 03:00 UTC = 10:00
+  const fmtDT = v => {
+    if (typeof pcFmtDT === 'function') return pcFmtDT(v);
+    if (!v) return '';
+    const d = new Date(v);
+    return isNaN(d) ? String(v || '').slice(0, 16).replace('T', ' ') : d.toLocaleString('sv-SE', { timeZone: 'Asia/Phnom_Penh' }).slice(0, 16);
+  };
   const acctState = id => !hasBank(id) ? 'missing' : (bankInfo[id].issue ? 'issue' : 'ok');
   const STATE_BADGE = {
     ok: '<span class="bp-ok">✓ គ្រប់គ្រាន់</span>',
@@ -284,9 +291,10 @@
     curRows = monthlyRows(curMonth);
     const locked = isMonthLocked(curMonth);
     const blue = 'background:#e0f2fe;color:#075985';
+    const dueRows = curRows.filter(r => amountOf(r) > 0), allPaid = dueRows.length > 0 && dueRows.every(r => isPaid(r.e.id));
     overlay.querySelector('#bpStatus').innerHTML = curRound === 'advance'
-      ? `<div class="bp-warn" style="${blue}">💵 <b>ប្រាក់ខែទី១ · ថ្ងៃ 25</b> · ថ្ងៃទូទាត់ ${dueInfo(advDateOf(curMonth))}${payDateNote(advBase(curMonth), advDateOf(curMonth))}${holidayWarn()}<br>ទឹកប្រាក់តាមច្បាប់ប្រាក់ខែទី១ (បុគ្គលិកដែលមានសិទ្ធិប៉ុណ្ណោះ)។ សម្គាល់ថាបានបើកបាននៅពេលដល់ថ្ងៃទូទាត់ (មិនចាំបាច់បិទខែ)។</div>`
-      : `<div class="bp-warn" style="${blue}">💵 <b>ប្រាក់ខែទី២ · ថ្ងៃទី 10 — ប្រាក់ខែនៅសល់ នៃខែ ${esc(curMonth)}</b> · ត្រូវបើកត្រឹម ${dueInfo(finalDateOf(curMonth))}${payDateNote(finalBase(curMonth), finalDateOf(curMonth))}${holidayWarn()}<br>ទឹកប្រាក់ = ប្រាក់ខែសុទ្ធ ដែលបានកាត់ប្រាក់ខែទី១ រួចហើយ។</div>`
+      ? `<div class="bp-warn" style="${blue}">💵 <b>ប្រាក់ខែទី១ · ថ្ងៃ 25</b> · ថ្ងៃទូទាត់ ${dueInfo(advDateOf(curMonth), allPaid)}${payDateNote(advBase(curMonth), advDateOf(curMonth))}${holidayWarn()}<br>ទឹកប្រាក់តាមច្បាប់ប្រាក់ខែទី១ (បុគ្គលិកដែលមានសិទ្ធិប៉ុណ្ណោះ)។ សម្គាល់ថាបានបើកបាននៅពេលដល់ថ្ងៃទូទាត់ (មិនចាំបាច់បិទខែ)។</div>`
+      : `<div class="bp-warn" style="${blue}">💵 <b>ប្រាក់ខែទី២ · ថ្ងៃទី 10 — ប្រាក់ខែនៅសល់ នៃខែ ${esc(curMonth)}</b> · ត្រូវបើកត្រឹម ${dueInfo(finalDateOf(curMonth), allPaid)}${payDateNote(finalBase(curMonth), finalDateOf(curMonth))}${holidayWarn()}<br>ទឹកប្រាក់ = ប្រាក់ខែសុទ្ធ ដែលបានកាត់ប្រាក់ខែទី១ រួចហើយ។</div>`
         + (locked ? '' : `<div class="bp-warn">🔓 ខែ ${esc(curMonth)} មិនទាន់បិទ — លេខអាចផ្លាស់ប្តូរ។ ត្រូវ "🔒 បិទខែ" ជាមុនថ្ងៃទី 10 ទើបអាចសម្គាល់ថា "បានបើក" ប្រាក់ខែទី២ បាន (Export ពិនិត្យមើលបាន)។</div>`);
     overlay.querySelector('#bpStatus').insertAdjacentHTML('afterbegin', reminderHtml());
     overlay.querySelector('#bpPaidBtn').disabled = curRound === 'final' && !locked;
@@ -305,7 +313,7 @@
         <td><input type="text" class="bp-name" value="${esc(inf.account_name || '')}" placeholder="SOK SOPHEA" ${paid ? 'disabled' : ''}></td>
         ${roundCell(advOf(row), isPaid(e.id, 'advance'), 'advance')}${roundCell(r2(t.net), isPaid(e.id, 'final'), 'final')}
         <td style="text-align:right;font-variant-numeric:tabular-nums;">${money(net)}</td>
-        <td>${paid ? `<span class="bp-ok">✓ បានបើក</span><div class="bp-no" style="font-size:.68rem">${esc(String(paid.paid_at || '').slice(0, 16).replace('T', ' '))}</div>`
+        <td>${paid ? `<span class="bp-ok">✓ បានបើក</span><div class="bp-no" style="font-size:.68rem">${esc(fmtDT(paid.paid_at))}</div>`
           + (paid.txn_ref ? `<div style="font-size:.68rem">🔖 ${esc(paid.txn_ref)}</div>` : '')
           + '<div style="margin-top:3px"><button class="secondary bp-act" data-bpact="txn" title="កត់លេខយោងពីធនាគារ">🔖 លេខយោង</button> <button class="secondary bp-act" data-bpact="slip" title="បោះពុម្ពព្រឹត្តិប័ត្រ">🖨 Slip</button></div>'
           : (net <= 0 ? `<span class="bp-no">${curRound === 'advance' ? 'មិនមានសិទ្ធិប្រាក់ខែទី១' : 'គ្មានទឹកប្រាក់'}</span>` : (!hasBank(e.id) ? '<span style="color:#b45309">ខ្វះព័ត៌មានធនាគារ</span>' : (issueOf(e.id) ? `<span style="color:#dc2626;font-weight:600" title="${esc(issueOf(e.id))}">⚠ មានបញ្ហា</span>` : '<span class="bp-no">មិនទាន់បើក</span>')))}</td>
