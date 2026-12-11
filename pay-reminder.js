@@ -21,6 +21,11 @@
   const dismissed = () => { try { return JSON.parse(localStorage.getItem(DISMISS_KEY) || '{}'); } catch (e) { return {}; } };
   const dismiss = key => { const d = dismissed(); d[key] = todayStr(); localStorage.setItem(DISMISS_KEY, JSON.stringify(d)); };
 
+  // ស្ថានភាព «បានបើករួច» (រៀនពីតារាងក្នុងផ្ទាំងបើកប្រាក់ ពេលបើកវា ឬចុចដោយដៃ) — បិទការរំលឹកលើកនោះ
+  const PAID_KEY = 'pay_reminder_paid_v1';
+  const paidFlags = () => { try { return JSON.parse(localStorage.getItem(PAID_KEY) || '{}'); } catch (e) { return {}; } };
+  const setPaid = (key, v) => { const f = paidFlags(); if (v) f[key] = todayStr(); else delete f[key]; localStorage.setItem(PAID_KEY, JSON.stringify(f)); };
+
   function dueItems() {
     const today = todayStr(), cur = today.slice(0, 7), prev = prevMonth(cur), items = [];
     if (typeof advanceDateOf === 'function') {
@@ -44,7 +49,8 @@
     let box = $('pcReminder');
     if (typeof employees === 'undefined' || !employees.length || typeof payReportRows !== 'function') { if (box) box.style.display = 'none'; return; }
     const dis = dismissed();
-    const items = dueItems().filter(i => dis[i.key] !== todayStr());     // លាក់បានតែថ្ងៃនោះ → ថ្ងៃស្អែករំលឹកម្តងទៀត
+    const paid = paidFlags();
+    const items = dueItems().filter(i => dis[i.key] !== todayStr() && !paid[i.key]);     // លាក់បានតែថ្ងៃនោះ → ថ្ងៃស្អែករំលឹកម្តងទៀត
     if (!box) {
       const host = document.querySelector('.app-main') || document.body;
       box = document.createElement('div');
@@ -62,9 +68,11 @@
         <span>🔔 <b>ថ្ងៃទូទាត់ ${esc(i.label)}</b> — ${esc(dmy(i.date))} (${when}) · ${n} នាក់ · ប្រហែល <b>${money(amt)}</b></span>
         <span style="flex:1"></span>
         <button type="button" data-pc-open="${i.key}">🏦 បើកផ្ទាំងបើកប្រាក់</button>
+        <button type="button" class="secondary" data-pc-paid="${i.key}" title="បានបើករួចហើយ — លែងរំលឹកលើកនេះ">✓ បានបើករួច</button>
         <button type="button" class="secondary" data-pc-hide="${i.key}">លាក់ថ្ងៃនេះ</button></div>`;
     }).join('');
     box.querySelectorAll('[data-pc-open]').forEach(b => b.onclick = openBankPanel);
+    box.querySelectorAll('[data-pc-paid]').forEach(b => b.onclick = () => { setPaid(b.dataset.pcPaid, true); renderReminder(); });
     box.querySelectorAll('[data-pc-hide]').forEach(b => b.onclick = () => { dismiss(b.dataset.pcHide); renderReminder(); });
   }
 
@@ -102,21 +110,39 @@
     if (!month) return;
 
     let calc = []; try { calc = payReportRows(month); } catch (e) { return; }
+    // ទឹកប្រាក់ដែល bank-pay.js គិត៖ ទី១ = adv.amount (បើ eligible) · ទី២ = t.net (មិនដកទី១ប៉ាន់ស្មាន ពេលទី១មិនទាន់ដល់ថ្ងៃ)
+    const r2c = n => Math.round((n || 0) * 100) / 100;
+    calc.forEach(r => {
+      r.bank1 = (r.adv && r.adv.eligible !== false) ? Math.max(0, r2c(r.adv.amount)) : 0;
+      r.bank2 = r2c(r.t && r.t.net);
+    });
     const byId = {}; calc.forEach(r => { byId[(r.e.username || '').trim()] = r; });
     const issues = [];
     let sumShown2 = 0, sumCalc2 = 0, sumShown1 = 0, sumCalc1 = 0, n = 0;
+    let need1 = 0, paid1 = 0, need2 = 0, paid2 = 0;                    // សម្រាប់រៀនស្ថានភាព «បានបើក»
     tbl.querySelectorAll('tbody tr').forEach(tr => {
       const tds = tr.querySelectorAll('td'); if (tds.length <= iP2) return;
       const id = (tds[iId].textContent || '').trim(); if (!id) return;
       const r = byId[id]; n++;
       const shown2 = num(tds[iP2].textContent), shown1 = iP1 >= 0 ? num(tds[iP1].textContent) : NaN;
+      if (!isNaN(shown2) && shown2 > 0) { need2++; if ((tds[iP2].textContent || '').includes('បានបើក')) paid2++; }
+      if (!isNaN(shown1) && shown1 > 0) { need1++; if ((tds[iP1].textContent || '').includes('បានបើក')) paid1++; }
       if (!r) { issues.push(`${id}: មិនមានក្នុងរបាយការណ៍លើកទី២`); return; }
-      if (!isNaN(shown2)) { sumShown2 += shown2; sumCalc2 += r.pay2; if (Math.abs(shown2 - r.pay2) > 0.01) issues.push(`${id} ${r.e.name}: ផ្ទាំង ${money(shown2)} ≠ របាយការណ៍ ${money(r.pay2)}`); }
-      if (!isNaN(shown1)) { sumShown1 += shown1; sumCalc1 += r.pay1; if (Math.abs(shown1 - r.pay1) > 0.01) issues.push(`${id} ${r.e.name}: ទី១ ផ្ទាំង ${money(shown1)} ≠ របាយការណ៍ ${money(r.pay1)}`); }
+      if (!isNaN(shown2)) { sumShown2 += shown2; sumCalc2 += r.bank2; if (Math.abs(shown2 - r.bank2) > 0.01) issues.push(`${id} ${r.e.name}: ផ្ទាំង ${money(shown2)} ≠ របាយការណ៍ ${money(r.bank2)}`); }
+      if (!isNaN(shown1)) { sumShown1 += shown1; sumCalc1 += r.bank1; if (Math.abs(shown1 - r.bank1) > 0.01) issues.push(`${id} ${r.e.name}: ទី១ ផ្ទាំង ${money(shown1)} ≠ របាយការណ៍ ${money(r.bank1)}`); }
     });
     const inTable = new Set(Array.from(tbl.querySelectorAll('tbody tr')).map(tr => ((tr.querySelector('td:nth-child(' + (iId + 1) + ')') || {}).textContent || '').trim()));
-    calc.filter(r => r.e.status === 'active' && r.pay2 > 0 && !inTable.has((r.e.username || '').trim()))
-      .forEach(r => issues.push(`${r.e.username} ${r.e.name}: មាន ${money(r.pay2)} ក្នុងរបាយការណ៍ តែមិនមានក្នុងផ្ទាំងនេះ`));
+    calc.filter(r => r.e.status === 'active' && r.bank2 > 0 && !inTable.has((r.e.username || '').trim()))
+      .forEach(r => issues.push(`${r.e.username} ${r.e.name}: មាន ${money(r.bank2)} ក្នុងរបាយការណ៍ តែមិនមានក្នុងផ្ទាំងនេះ`));
+
+    // រៀនស្ថានភាព៖ បើអ្នកដែលត្រូវបើកទាំងអស់ «បានបើក» → បិទការរំលឹក; បើមានអ្នកមិនទាន់បើក → បើកការរំលឹកវិញ
+    let changed = false;
+    [[1, need1, paid1], [2, need2, paid2]].forEach(([w, need, paid]) => {
+      if (!need) return;
+      const key = `${month}:p${w}`, was = !!paidFlags()[key], now = paid === need;
+      if (was !== now) { setPaid(key, now); changed = true; }
+    });
+    if (changed) renderReminder();
 
     const ok = !issues.length;
     const html = ok
