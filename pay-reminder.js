@@ -89,10 +89,16 @@
     const iP2 = heads.findIndex(h => h.includes('ប្រាក់ខែទី២'));
     if (iId < 0 || iP2 < 0) return;
     // ខែប្រាក់ខែ៖ ពី input[type=month] ក្នុងផ្ទាំងដូចគ្នា (លំនាំដើម ពីចំណងជើង "2026-11")
-    const scope = tbl.closest('[class*="modal"], [id*="odal"], dialog') || document;
-    const mi = scope.querySelector('input[type="month"]');
-    let month = mi && /^\d{4}-\d{2}$/.test(mi.value) ? mi.value : null;
-    if (!month) { const m = (scope.textContent || '').match(/\b(20\d\d-\d\d)\b/); month = m ? m[1] : null; }
+    // រកប្រអប់ (modal) ពិតរបស់តារាងនេះ៖ ឡើងលើពី table រហូតដល់ container ដំបូងដែលមានចំណងជើង «បើកប្រាក់ខែតាមធនាគារ» + input[month]
+    // (កុំយក input[month] ដំបូងក្នុងទំព័រ — វាជារបស់ទំព័រប្រាក់ខែប្រចាំខែ ហើយអាចជាខែផ្សេង)
+    let scope = tbl;
+    while (scope && scope !== document.body && !((scope.textContent || '').includes('បើកប្រាក់ខែតាមធនាគារ') && scope.querySelector('input[type="month"]'))) scope = scope.parentElement;
+    if (!scope || scope === document.body) return;
+    // ខែពីចំណងជើង «បើកប្រាក់ខែតាមធនាគារ 2026-11» មុន (ច្បាស់បំផុត) រួចទើបប្រអប់ខែក្នុង modal
+    let month = null;
+    const tm = (scope.textContent || '').match(/បើកប្រាក់ខែតាមធនាគារ\s*(20\d\d-\d\d)/);
+    if (tm) month = tm[1];
+    if (!month) { const mi = scope.querySelector('input[type="month"]'); if (mi && /^\d{4}-\d{2}$/.test(mi.value)) month = mi.value; }
     if (!month) return;
 
     let calc = []; try { calc = payReportRows(month); } catch (e) { return; }
