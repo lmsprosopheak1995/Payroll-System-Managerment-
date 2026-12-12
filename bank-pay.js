@@ -472,6 +472,8 @@
         bankPaid[pkey(x.month, x.employee_id, x.kind)] = x; bankInfo[x.employee_id] = x;
         if (typeof logAudit === 'function') logAudit('bank_paid', { entity: 'bank_payment', ref: x.month + '|' + x.employee_id + '|' + x.kind, month: x.month, employeeId: x.employee_id, new: { round: x.kind, amount_usd: x.amount_usd, bank: x.bank_name, account_no: maskAcc(x.account_no) } });
       });
+      // ជូនដំណឹងបុគ្គលិកថាបានបើកប្រាក់ (pay-notify.js) — មិនរារាំងការបើកប្រាក់ បើមានកំហុស
+      try { if (typeof window.onBankPaid === 'function') window.onBankPaid({ month: curMonth, kind: curRound, paid_at: todo[0].paid_at, employeeIds: todo.map(x => x.employee_id) }); } catch (e) { console.warn('onBankPaid failed', e); }
     } else {
       const del = ids.filter(isPaid);
       if (!del.length) { await customAlert('ជួរដែលបានជ្រើសមិនទាន់ត្រូវបានសម្គាល់ថាបានបើកទេ'); return; }
@@ -794,6 +796,7 @@
     const x = { ...rec, month: curMonth, kind: curRound, status: 'paid', paid_at: new Date().toISOString() };
     bankPaid[pkey(curMonth, e.id, curRound)] = x; bankInfo[e.id] = x;
     audit('bank_paid', e.id, { month: curMonth, new: { round: curRound, amount_usd: net, bank: inf.bank_name, account_no: maskAccount(inf.account_no), via: 'internet_banking' } });
+    try { if (typeof window.onBankPaid === 'function') window.onBankPaid({ month: curMonth, kind: curRound, paid_at: x.paid_at, employeeIds: [e.id] }); } catch (err) { console.warn('onBankPaid failed', err); }
     refreshMain();
     return true;
   }
