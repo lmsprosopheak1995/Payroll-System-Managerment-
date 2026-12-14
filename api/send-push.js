@@ -1,71 +1,82 @@
-// api/send-push.js — Vercel Serverless Function
-// ផ្ញើ Web Push ទៅបុគ្គលិក ពេលមានជួរថ្មីក្នុងតារាង announcements (តាម Supabase Database Webhook)
+// api/send-push.js — Vercel Serverless Function (Node.js)
+// GET  /api/send-push?publicKey=1   → { publicKey }   (VAPID public key សម្រាប់ browser subscribe)
+// POST /api/send-push               → ផ្ញើ Web Push ទៅបុគ្គលិក (admin ប៉ុណ្ណោះ)
+//   header: x-app-session: <token admin>   body: { employeeIds: [...], title, body, url?, tag? }
 //
-// Environment Variables ក្នុង Vercel (Project → Settings → Environment Variables):
-//   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY   ← ពី: npx web-push generate-vapid-keys
-//   VAPID_SUBJECT                          ← ឧ. mailto:you@example.com
-//   WEBHOOK_SECRET                         ← ពាក្យសម្ងាត់វែងដែលអ្នកបង្កើតខ្លួនឯង
-//   SUPABASE_URL                           ← ឧ. https://veszfcxlkgfrljfqsaec.supabase.co
-//   SUPABASE_SERVICE_ROLE_KEY              ← service_role key (សម្ងាត់! កុំដាក់ក្នុង GitHub/កូដ)
-// ត្រូវបន្ថែម  "web-push": "^3.6.7"  ក្នុង dependencies នៃ package.json
+// Environment variables (Vercel → Project → Settings → Environment Variables):
+//   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (ឧ. mailto:you@example.com)
+//   SUPABASE_URL, SUPABASE_ANON_KEY
+//   SUPABASE_SERVICE_ROLE_KEY   ← សម្ងាត់! ប្រើតែនៅ server នេះប៉ុណ្ណោះ មិនដាក់ក្នុង browser/GitHub
 const webpush = require('web-push');
 
-const SB_URL = process.env.SUPABASE_URL;
-const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const MAX_RECIPIENTS = 200;
+const clip = (s, n) => String(s == null ? '' : s).slice(0, n);
 
-async function sb(path, init) {
-  const r = await fetch(`${SB_URL}/rest/v1/${path}`, {
-    ...init,
-    headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json', ...(init && init.headers) },
+async function sb(path, opts, key) {
+  return fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+    ...opts,
+    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(opts && opts.headers) }
   });
-  if (!r.ok) throw new Error(`Supabase ${r.status}: ${await r.text()}`);
-  return r.status === 204 ? null : r.json();
 }
 
 module.exports = async (req, res) => {
-  if (req.method !== 'POST') return res.status(405).send('method not allowed');
-  if (req.headers['x-webhook-secret'] !== process.env.WEBHOOK_SECRET) return res.status(401).send('unauthorized');
+  res.setHeader('Cache-Control', 'no-store');
 
-  try {
-    webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
-
-    const ann = req.body && req.body.record;                 // ជួរ announcements ដែលទើបបន្ថែម
-    if (!ann) return res.status(400).send('no record');
-
-    // អ្នកទទួល៖ all / dept / employee (ដូចទំព័របុគ្គលិក)
-    let filter = '';
-    if (ann.target_type === 'employee') {
-      filter = `&employee_id=eq.${encodeURIComponent(String(ann.target_value))}`;
-    } else if (ann.target_type === 'dept') {
-      const emps = await sb(`employees?select=id&dept=eq.${encodeURIComponent(String(ann.target_value))}`);
-      const ids = (emps || []).map(e => String(e.id));
-      if (!ids.length) return res.status(200).json({ sent: 0, removed: 0 });
-      filter = `&employee_id=in.(${ids.map(encodeURIComponent).join(',')})`;
-    }
-    const subs = await sb(`push_subscriptions?select=endpoint,p256dh,auth${filter}`);
-
-    const payload = JSON.stringify({
-      title: ann.title || 'ដំណឹងថ្មី',
-      body: ann.body || '',
-      url: './employee.html',
-      tag: `ann-${ann.id || Date.now()}`,
-    });
-
-    let sent = 0, removed = 0;
-    await Promise.all((subs || []).map(async s => {
-      try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
-        sent++;
-      } catch (e) {
-        if (e.statusCode === 404 || e.statusCode === 410) {   // ឧបករណ៍លែងមាន → សម្អាត
-          await sb(`push_subscriptions?endpoint=eq.${encodeURIComponent(s.endpoint)}`, { method: 'DELETE' }).catch(() => {});
-          removed++;
-        }
-      }
-    }));
-    return res.status(200).json({ sent, removed });
-  } catch (e) {
-    console.error('send-push error', e);
-    return res.status(500).send(String(e.message || e));
+  if (req.method === 'GET') {
+    if (req.query && req.query.publicKey) return res.status(200).json({ publicKey: process.env.VAPID_PUBLIC_KEY || '' });
+    return res.status(404).json({ error: 'not_found' });
   }
+  if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
+
+  const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY } = process.env;
+  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
+    return res.status(500).json({ error: 'server_not_configured' });
+  }
+
+  // ១) ផ្ទៀងផ្ទាត់ថាអ្នកហៅជា admin (ប្រើ session token ដូចកម្មវិធី admin)
+  const token = req.headers['x-app-session'];
+  if (!token) return res.status(401).json({ error: 'no_session' });
+  try {
+    const chk = await sb('rpc/push_is_admin', { method: 'POST', body: '{}', headers: { 'x-app-session': String(token) } }, SUPABASE_ANON_KEY);
+    const ok = chk.ok && (await chk.json()) === true;
+    if (!ok) return res.status(403).json({ error: 'forbidden' });
+  } catch (e) {
+    return res.status(502).json({ error: 'auth_check_failed' });
+  }
+
+  // ២) ពិនិត្យទិន្នន័យ
+  const b = req.body || {};
+  const ids = Array.isArray(b.employeeIds) ? [...new Set(b.employeeIds.map(x => String(x)))].filter(Boolean) : [];
+  if (!ids.length) return res.status(400).json({ error: 'no_recipients' });
+  if (ids.length > MAX_RECIPIENTS) return res.status(400).json({ error: 'too_many_recipients' });
+  const payload = JSON.stringify({
+    title: clip(b.title || 'ដំណឹងថ្មី', 120), body: clip(b.body, 400),
+    url: clip(b.url || './employee.html', 300), tag: clip(b.tag || 'announcement', 80)
+  });
+
+  // ៣) អាន subscription របស់បុគ្គលិកទាំងនេះ (service role)
+  const list = ids.map(i => '"' + i.replace(/["\\]/g, '') + '"').join(',');
+  const r = await sb(`push_subscriptions?select=id,employee_id,endpoint,p256dh,auth&employee_id=in.(${encodeURIComponent(list)})`, { method: 'GET' }, SUPABASE_SERVICE_ROLE_KEY);
+  if (!r.ok) return res.status(502).json({ error: 'load_subscriptions_failed' });
+  const subs = await r.json();
+
+  webpush.setVapidDetails(VAPID_SUBJECT || 'mailto:admin@example.com', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+
+  // ៤) ផ្ញើ
+  const dead = [];
+  let sent = 0, failed = 0;
+  await Promise.all(subs.map(async s => {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86400, urgency: 'high' });
+      sent++;
+    } catch (err) {
+      failed++;
+      if (err && (err.statusCode === 404 || err.statusCode === 410)) dead.push(s.id);   // subscription ផុតកំណត់ → លុប
+    }
+  }));
+  if (dead.length) {
+    await sb(`push_subscriptions?id=in.(${dead.map(encodeURIComponent).join(',')})`, { method: 'DELETE' }, SUPABASE_SERVICE_ROLE_KEY).catch(() => {});
+  }
+  const withSub = new Set(subs.map(s => s.employee_id));
+  return res.status(200).json({ sent, failed, removed: dead.length, recipients: ids.length, noSubscription: ids.filter(i => !withSub.has(i)).length });
 };
