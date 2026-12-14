@@ -29,9 +29,9 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
 
   const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY } = process.env;
-  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
-    return res.status(500).json({ error: 'server_not_configured' });
-  }
+  // បង្ហាញតែ "ឈ្មោះ" អថេរដែលខ្វះ (មិនបង្ហាញតម្លៃ) ដើម្បីងាយរកមូលហេតុ
+  const missing = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'].filter(k => !process.env[k]);
+  if (missing.length) return res.status(500).json({ error: 'server_not_configured', missing });
 
   // ១) ផ្ទៀងផ្ទាត់ថាអ្នកហៅជា admin (ប្រើ session token ដូចកម្មវិធី admin)
   const token = req.headers['x-app-session'];
