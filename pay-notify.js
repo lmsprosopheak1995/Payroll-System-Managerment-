@@ -1,6 +1,7 @@
 // ===========================================================================
 // pay-notify.js — ពេលសម្គាល់ថា «បានបើកប្រាក់ខែ» ក្នុងផ្ទាំងបើកប្រាក់ខែតាមធនាគារ → ផ្ញើដំណឹងទៅបុគ្គលិកនោះ
 // - ដំណឹងចូលតារាង announcements (target_type = 'employee') → បុគ្គលិកឃើញក្នុង «ដំណឹង» + ស្លាក + ប្រអប់ browser (បើបើក)
+// - ក៏ផ្ញើ Web Push ទៅទូរស័ព្ទ (ទោះបិទកម្មវិធី) តាម /api/send-push (push-setup.sql + VAPID)
 // - ខ្លឹមសារទូទៅ មិនបង្ហាញទឹកប្រាក់/លេខគណនី (តារាង announcements បុគ្គលិកអានបានទាំងអស់ តែតម្រងនៅខាង client)
 // - មិនផ្ញើស្ទួន (ពិនិត្យតារាងមុន) · មានប្រអប់បើក/បិទ ក្នុងផ្ទាំងបើកប្រាក់ (លំនាំដើម បើក)
 // ត្រូវផ្ទុកក្រោយ bank-pay.js (window.onBankPaid ត្រូវបានហៅដោយ bank-pay.js)
@@ -36,11 +37,23 @@
       const ins = await supabaseClient.from('announcements').insert(rows);
       if (ins.error) throw ins.error;
       if (typeof logAudit === 'function') { try { logAudit('pay_notify', { entity: 'announcements', ref: `${month}|${kind}`, month, new: { count: rows.length, round: kind } }); } catch (e) { /* ignore */ } }
-      toast(`🔔 បានផ្ញើដំណឹងទៅបុគ្គលិក ${rows.length} នាក់`);
+      const push = await sendPush(rows.map(r => r.target_value), title, body, `salary-${month}-${kind}`);
+      toast(`🔔 បានផ្ញើដំណឹងទៅបុគ្គលិក ${rows.length} នាក់` + (push ? ` · 📲 Push ទៅទូរស័ព្ទ ${push.sent}` + (push.noSubscription ? ` (${push.noSubscription} នាក់មិនទាន់បើក push)` : '') : ''));
     } catch (err) {
       console.error('pay-notify failed', err);
       if (typeof customAlert === 'function') customAlert('បានសម្គាល់ថាបានបើករួច ប៉ុន្តែផ្ញើដំណឹងទៅបុគ្គលិកមិនបាន៖ ' + ((err && err.message) || err));
     }
+  }
+
+  // Web Push ទៅទូរស័ព្ទ (ទោះបិទកម្មវិធី) តាម /api/send-push — បើ API មិនទាន់ដំឡើង ឬមិនទាន់កំណត់ key នឹងរំលង ដោយមិនបង្ហាញកំហុស
+  async function sendPush(ids, title, body, tag) {
+    try {
+      const tok = sessionStorage.getItem('app_session_token') || '';
+      const r = await fetch('/api/send-push', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-app-session': tok },
+        body: JSON.stringify({ employeeIds: ids, title, body, url: './employee.html', tag }) });
+      if (!r.ok) { console.warn('send-push status', r.status); return null; }
+      return await r.json();
+    } catch (e) { console.warn('send-push failed', e); return null; }
   }
 
   function toast(text) {

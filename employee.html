@@ -1221,7 +1221,14 @@ function startAnnouncementPolling() {
 async function enableBrowserNotifications() {
   if (!window.Notification) { customAlert('កម្មវិធីរុករកនេះមិនគាំទ្រការជូនដំណឹងទេ'); return; }
   const p = await Notification.requestPermission();
-  customAlert(p === 'granted' ? '✓ បានបើកការជូនដំណឹង (ដំណើរការពេលបើកទំព័រនេះ)' : 'ការជូនដំណឹងត្រូវបានបិទ');
+  if (p !== 'granted') { customAlert('ការជូនដំណឹងត្រូវបានបិទ'); return; }
+  // ចុះឈ្មោះ Web Push (ទទួលដំណឹងទោះបិទកម្មវិធី) — employee-push.js
+  let msg = '✓ បានបើកការជូនដំណឹង (ដំណើរការពេលបើកទំព័រនេះ)';
+  if (window.subscribeEmployeePush) {
+    const r = await window.subscribeEmployeePush();
+    msg = r.ok ? '✓ បានបើកការជូនដំណឹង — អ្នកនឹងទទួលដំណឹងទោះបិទកម្មវិធី' : `✓ បានបើកការជូនដំណឹងក្នុងកម្មវិធី\n(ដំណឹងពេលបិទកម្មវិធី មិនទាន់បានបើក៖ ${r.error})`;
+  }
+  customAlert(msg);
 }
 
 const TAB_TITLES = { clock:'កត់ត្រាវត្តមាន', attendance:'ប្រតិទិនវត្តមាន', leave:'សុំច្បាប់', ot:'ធ្វើការថែមម៉ោង', payroll:'ប្រាក់ខែ', loan:'ប្រាក់កម្ចី', correction:'ស្នើកែវត្តមាន', feedback:'មតិកែលម្អ', notify:'ដំណឹង', profile:'ប្រវត្តិរូប' };
@@ -2607,6 +2614,7 @@ if (LOGO_URL) {
 <script src="employee-loan.js"></script>
 <script src="employee-update.js"></script>
 <script src="employee-home.js?v=9"></script>
+<script src="employee-push.js"></script>
 <script src="employee-refresh.js"></script>
 <script src="about-contact.js"></script>
 </body>
