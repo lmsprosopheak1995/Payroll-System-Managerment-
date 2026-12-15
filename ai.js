@@ -215,6 +215,8 @@ function aiMatchEmployee(rawId, rawName) {
   return '';
 }
 
+function aiAttRowOk(r) { return r.status !== 'present' || !!(r.checkin || r.checkout || r.codeP); }
+
 function aiAttHasExisting(date, empId) {
   const r = attendance[date] && attendance[date][empId];
   return !!(r && (r.status || r.checkin || r.checkout));
@@ -333,14 +335,14 @@ function renderAiAttTable() {
   const rows = aiAttRows.map((r, i) => {
     const exists = r.empId && aiAttHasExisting(r.date, r.empId);
     const sel = opts.replace(`value="${escapeHtml(r.empId)}"`, `value="${escapeHtml(r.empId)}" selected`);
-    const abs = r.status === 'absent';
+    const abs = r.status !== 'present';
     const t = f => `<input type="time" value="${r[f]}" ${abs ? 'disabled' : ''} onchange="aiAttSet(${i},'${f}',this.value)" style="width:105px;">`;
     return `<tr style="${!r.empId ? 'background:rgba(239,68,68,.08);' : ''}">
       <td><input type="checkbox" ${r.include ? 'checked' : ''} onchange="aiAttSet(${i},'include',this.checked)"></td>
       <td><input type="date" value="${r.date}" onchange="aiAttSet(${i},'date',this.value)"></td>
       <td style="font-size:.72rem;color:var(--text-muted);">${escapeHtml(r.rawId)}${r.rawId && r.rawName ? ' · ' : ''}${escapeHtml(r.rawName)}</td>
       <td><select onchange="aiAttSet(${i},'empId',this.value)" style="min-width:170px;">${sel}</select>${!r.empId ? ' <span class="badge inactive">រកមិនឃើញ</span>' : ''}${exists ? ' <span class="badge pending" title="មានទិន្នន័យវត្តមានរួចហើយ">មានរួច</span>' : ''}</td>
-      <td><select onchange="aiAttSet(${i},'status',this.value)"><option value="present" ${abs ? '' : 'selected'}>មកធ្វើការ</option><option value="absent" ${abs ? 'selected' : ''}>អវត្តមាន</option></select></td>
+      <td><select onchange="aiAttSet(${i},'status',this.value)"><option value="present" ${r.status === 'present' ? 'selected' : ''}>មកធ្វើការ (P)</option><option value="absent" ${r.status === 'absent' ? 'selected' : ''}>អវត្តមាន (A)</option><option value="annual" ${r.status === 'annual' ? 'selected' : ''}>ច្បាប់ប្រចាំឆ្នាំ (AL)</option></select></td>
       <td>${t('checkin')}</td><td>${t('breakOut')}</td><td>${t('breakIn')}</td><td>${t('checkout')}</td>
       <td><a href="#" style="color:var(--danger);text-decoration:none;" onclick="aiAttRemove(${i});return false;">✕</a></td>
     </tr>`;
@@ -361,8 +363,8 @@ function renderAiAttTable() {
 function aiAttSet(i, field, value) {
   const r = aiAttRows[i]; if (!r) return;
   r[field] = value;
-  if (field === 'empId' && value && (r.status === 'absent' || r.checkin || r.checkout)) r.include = true;
-  if (field === 'status' && value === 'absent') { r.checkin = r.breakOut = r.breakIn = r.checkout = ''; }
+  if (field === 'empId' && value && aiAttRowOk(r)) r.include = true;
+  if (field === 'status') { if (value !== 'present') r.checkin = r.breakOut = r.breakIn = r.checkout = ''; else r.codeP = true; }
   renderAiAttTable();
 }
 function aiAttRemove(i) { aiAttRows.splice(i, 1); renderAiAttTable(); }
@@ -370,7 +372,7 @@ function aiAttClear() { aiAttRows = []; aiAttFiles = []; const f = byId('aiAttFi
 
 async function aiAttApply() {
   const overwrite = !!(byId('aiAttOverwrite') && byId('aiAttOverwrite').checked);
-  const todo = aiAttRows.filter(r => r.include && r.empId && r.date && (r.status === 'absent' || r.checkin || r.checkout));
+  const todo = aiAttRows.filter(r => r.include && r.empId && r.date && aiAttRowOk(r));
   if (!todo.length) { customAlert('មិនមានជួរត្រូវបញ្ចូលទេ (ត្រូវជ្រើសបុគ្គលិក និងមានម៉ោង)'); return; }
   let saved = 0, skipped = 0, locked = 0;
   const lockedMonths = new Set(), applied = new Set();
@@ -378,6 +380,12 @@ async function aiAttApply() {
     if (typeof isMonthLocked === 'function' && isMonthLocked(r.date.slice(0, 7))) { locked++; lockedMonths.add(r.date.slice(0, 7)); continue; }
     if (!overwrite && aiAttHasExisting(r.date, r.empId)) { skipped++; continue; }
     const old = (attendance[r.date] && attendance[r.date][r.empId]) || null;
+    if (r.status === 'annual') {
+      if (typeof createDayLeave !== 'function') { skipped++; continue; }
+      const ok = await createDayLeave(r.date, r.empId, { type: 'annual', unit: 'day' });
+      if (!ok) { skipped++; continue; }
+      applied.add(r); saved++; continue;
+    }
     const rec = r.status === 'absent' ? { status: 'absent', checkin: '', checkout: '', breakOut: '', breakIn: '' } : { status: 'present', checkin: r.checkin, checkout: r.checkout, breakOut: r.breakOut, breakIn: r.breakIn };
     if (!attendance[r.date]) attendance[r.date] = {};
     attendance[r.date][r.empId] = rec;
@@ -463,7 +471,7 @@ function aiTplDownload() {
   const blank = st => Array.from({ length: W }, () => ['', st]);
   const r1 = blank(0); r1[0] = [`តារាងវត្តមានប្រចាំខែ  Attendance Record  ${String(mm).padStart(2, '0')}-${yy}`, 4];
   const r2 = blank(0); r2[0] = [`Dept: ${dept || 'ទាំងអស់ (All)'}`, 5];
-  const r3 = blank(0); r3[0] = ['សរសេរក្នុងក្រឡាថ្ងៃ៖ ម៉ោងចូល-ម៉ោងចេញ ឧ. 07:58-17:05 ឬ ៤ ម៉ោង 07:58-12:00-13:00-17:05 · អវត្តមាន = A · ក្រឡាប្រផេះ = ថ្ងៃអាទិត្យ/បុណ្យ (ទុកទទេ)', 0];
+  const r3 = blank(0); r3[0] = ['សរសេរក្នុងក្រឡាថ្ងៃ៖ ម៉ោងចូល-ម៉ោងចេញ ឧ. 07:58-17:05 ឬ ៤ ម៉ោង 07:58-12:00-13:00-17:05 · P = មកធ្វើការ (គ្មានម៉ោង) · A = អវត្តមាន · AL = ច្បាប់ប្រចាំឆ្នាំ · ក្រឡាប្រផេះ = ថ្ងៃអាទិត្យ/បុណ្យ (ទុកទទេ)', 0];
   const hdr = [...head.map(h => [h, 1])];
   for (let d = 1; d <= 31; d++) hdr.push([d, 1]);
   const body = list.map((e, i) => [
@@ -544,7 +552,9 @@ async function aiReadXlsxGrid(buf) {
 function aiParseDayCell(raw) {
   const s = String(raw == null ? '' : raw).trim();
   if (!s) return undefined;
-  if (/^(a|abs|absent|x|អវត្តមាន|ខ្វះ)$/i.test(s)) return { status: 'absent', checkin: '', breakOut: '', breakIn: '', checkout: '' };
+  if (/^(a|abs|absent|អវត្តមាន)$/i.test(s)) return { status: 'absent', checkin: '', breakOut: '', breakIn: '', checkout: '' };
+  if (/^(al|annual|ច្បាប់ប្រចាំឆ្នាំ)$/i.test(s)) return { status: 'annual', checkin: '', breakOut: '', breakIn: '', checkout: '' };
+  if (/^(p|present|✓|✔)$/i.test(s)) return { status: 'present', codeP: true, checkin: '', breakOut: '', breakIn: '', checkout: '' };
   let times = [];
   if (/^0?\.\d+$/.test(s)) { const mins = Math.round(parseFloat(s) * 1440); times = [String(Math.floor(mins / 60) % 24).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0')]; }
   else times = (s.match(/\d{1,2}\s*[:.hH]\s*\d{2}/g) || []).map(aiNormTime).filter(Boolean);
