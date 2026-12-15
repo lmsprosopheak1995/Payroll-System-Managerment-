@@ -39,7 +39,7 @@
       if (!j.endpoint || !j.keys) return { ok: false, error: 'subscription មិនពេញលេញ' };
 
       const row = { employee_id: session.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth,
-        user_agent: String(navigator.userAgent).slice(0, 200), last_seen: new Date().toISOString() };
+        user_agent: String(navigator.userAgent).slice(0, 200) };
       let { error } = await supabaseClient.from('push_subscriptions').upsert(row, { onConflict: 'endpoint' });
       if (error) return { ok: false, error: 'រក្សាទុក subscription មិនបាន៖ ' + error.message };
       return { ok: true };
