@@ -44,7 +44,7 @@ function renderAiKeyStatus() {
   box.innerHTML = has
     ? `<span style="color:var(--success);font-weight:700;">✓ បានភ្ជាប់ API Key រួចហើយ</span> <button type="button" class="secondary" style="padding:4px 10px;font-size:0.72rem;margin-left:8px;" onclick="clearAiApiKey()">លុប Key</button>`
     : `<span style="color:var(--danger);font-weight:700;">✕ មិនទាន់បានភ្ជាប់ API Key ទេ</span>`;
-  ['aiAttExtractBtn', 'aiScanBtnModal'].forEach(id => {
+  ['aiAttExtractBtn', 'aiScanBtnModal', 'aiScanSumBtn', 'aiScanAskBtn'].forEach(id => {
     const el = byId(id);
     if (el) el.disabled = !has;
   });
@@ -91,6 +91,73 @@ async function callAiApi({ system, messages, maxTokens }) {
     customAlert('មិនអាចភ្ជាប់ទៅ AI service បានទេ៖ ' + e.message);
     return null;
   }
+}
+
+// ============================================ ស្រង់វត្តមានពីការស្កេន QR (ក្នុងប្រព័ន្ធ) ====
+let aiScanData = [];
+
+function aiScanCollect(month) {
+  const today = todayStr();
+  const dates = daysInMonth(month);
+  return activeEmployeesList().map(e => {
+    const o = { id: e.id, label: employeeLabel(e), dept: e.dept || '', work: 0, late: [], incomplete: [], unmarked: [], leave: 0, absent: [], ot: 0 };
+    dates.forEach(d => {
+      if (d > today) return;
+      if (e.startDate && d < e.startDate) return;
+      const rec = (attendance[d] && attendance[d][e.id]) || {};
+      const r = computeRow(e, rec, d);
+      if (r.status === 'present') {
+        o.work++;
+        if (r.late) o.late.push(d.slice(8));
+        if (d < today && (!r.checkin || !r.checkout)) o.incomplete.push(d.slice(8));
+        o.ot += r.otHours || 0;
+      } else if (r.status === 'leave') o.leave++;
+      else if (r.status === 'absent') o.absent.push(d.slice(8));
+      else if (typeof dayMultiplier === 'function' && dayMultiplier(d) <= 1) o.unmarked.push(d.slice(8));
+    });
+    o.ot = +o.ot.toFixed(1);
+    return o;
+  });
+}
+
+function aiScanMonth() { const el = byId('aiScanMonth'); return (el && el.value) || todayStr().slice(0, 7); }
+
+function aiScanLoad() {
+  const month = aiScanMonth();
+  aiScanData = aiScanCollect(month);
+  const box = byId('aiScanTable');
+  if (!box) return;
+  const days = a => a.length ? `<div style="font-size:.66rem;color:var(--text-muted);">ថ្ងៃ ${a.join(', ')}</div>` : '';
+  const cell = (n, a, bad) => n ? `<b style="color:${bad ? 'var(--danger)' : 'inherit'}">${n}</b>${days(a)}` : '-';
+  const tot = k => aiScanData.reduce((s, o) => s + (Array.isArray(o[k]) ? o[k].length : o[k]), 0);
+  box.innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th>បុគ្គលិក</th><th>មកធ្វើការ</th><th>យឺត</th><th>ស្កេនមិនគ្រប់</th><th>មិនទាន់កត់</th><th>អវត្តមាន</th><th>ច្បាប់</th><th>OT (ម៉ោង)</th></tr></thead>
+    <tbody>${aiScanData.map(o => `<tr>
+      <td>${escapeHtml(o.label)}</td><td>${o.work}</td>
+      <td>${cell(o.late.length, o.late, true)}</td><td>${cell(o.incomplete.length, o.incomplete, true)}</td>
+      <td>${cell(o.unmarked.length, o.unmarked, false)}</td><td>${cell(o.absent.length, o.absent, true)}</td>
+      <td>${o.leave || '-'}</td><td>${o.ot || '-'}</td></tr>`).join('')}</tbody>
+    <tfoot><tr style="font-weight:700;"><td>សរុប (${aiScanData.length} នាក់)</td><td>${tot('work')}</td><td>${tot('late')}</td><td>${tot('incomplete')}</td><td>${tot('unmarked')}</td><td>${tot('absent')}</td><td>${tot('leave')}</td><td>${+tot('ot').toFixed(1)}</td></tr></tfoot>
+  </table></div>`;
+  ['aiScanSumBtn', 'aiScanAskBtn'].forEach(id => { const b = byId(id); if (b) b.disabled = !aiApiKey(); });
+}
+
+async function aiScanAsk(question) {
+  if (aiBusy) return;
+  if (!aiApiKey()) { customAlert('សូមភ្ជាប់ Google Gemini API Key ជាមុនសិន'); return; }
+  if (!aiScanData.length) aiScanLoad();
+  const month = aiScanMonth();
+  const out = byId('aiScanAnswer');
+  aiBusy = true;
+  if (out) out.innerHTML = '<div class="scan-hint">កំពុងវិភាគ…</div>';
+  const slim = aiScanData.map(o => ({ name: o.label, dept: o.dept, workDays: o.work, lateDays: o.late, incompleteScanDays: o.incomplete, unmarkedDays: o.unmarked, absentDays: o.absent, leaveDays: o.leave, otHours: o.ot }));
+  const system = 'អ្នកជាជំនួយការ HR ជាភាសាខ្មែរ។ ឆ្លើយខ្លី ច្បាស់ ផ្អែកលើទិន្នន័យវត្តមាន (JSON) ដែលបានផ្តល់ប៉ុណ្ណោះ កុំប្រឌិតលេខ បើទិន្នន័យមិនគ្រប់សូមប្រាប់ត្រង់ៗ។ ' +
+    'និយមន័យ៖ lateDays/incompleteScanDays/unmarkedDays/absentDays ជាបញ្ជីថ្ងៃក្នុងខែ; incompleteScanDays = មកធ្វើការតែខ្វះម៉ោងចូល ឬចេញ; unmarkedDays = ថ្ងៃធ្វើការដែលមិនទាន់មានស្ថានភាព។';
+  const prompt = `ទិន្នន័យវត្តមានពីការស្កេន QR ខែ ${month} (JSON):\n${JSON.stringify(slim)}\n\n` +
+    (question || 'សូមសង្ខេបជា bullet point មិនលើស ៨ ចំណុច៖ និន្នាការទូទៅ បុគ្គលិកដែលមិនប្រក្រតី (យឺតញឹកញាប់ ស្កេនមិនគ្រប់ អវត្តមានច្រើន OT ខ្ពស់) និងអនុសាសន៍ខ្លីៗ។');
+  const reply = await callAiApi({ system, messages: [{ role: 'user', content: prompt }], maxTokens: 1000 });
+  if (out) out.innerHTML = reply ? `<div class="ai-insight-box">${escapeHtml(reply).replace(/\n/g, '<br>')}</div>` : '<div class="scan-hint" style="color:var(--danger);">មិនអាចវិភាគបានទេ</div>';
+  aiBusy = false;
 }
 
 // =================================================== AI ស្រង់វត្តមានការងារ ====
@@ -389,6 +456,8 @@ function renderAITab() {
   renderAiKeyStatus();
   const d = byId('aiAttDate');
   if (d && !d.value) d.value = todayStr();
+  const m = byId('aiScanMonth'); if (m && !m.value) m.value = todayStr().slice(0, 7);
+  aiScanLoad();
   renderAiAttTable();
 }
 
@@ -397,6 +466,11 @@ function initAI() {
   renderAiKeyStatus();
   byId('aiSaveKeyBtn').addEventListener('click', saveAiApiKeyFromForm);
   const d = byId('aiAttDate'); if (d) d.value = todayStr();
+  const sm = byId('aiScanMonth'); if (sm) { sm.value = todayStr().slice(0, 7); sm.addEventListener('change', aiScanLoad); }
+  const lb = byId('aiScanLoadBtn'); if (lb) lb.addEventListener('click', aiScanLoad);
+  const sb = byId('aiScanSumBtn'); if (sb) sb.addEventListener('click', () => aiScanAsk(''));
+  const ab = byId('aiScanAskBtn'); if (ab) ab.addEventListener('click', () => { const q = (byId('aiScanQ').value || '').trim(); if (q) aiScanAsk(q); });
+  const aq = byId('aiScanQ'); if (aq) aq.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const q = aq.value.trim(); if (q) aiScanAsk(q); } });
   const f = byId('aiAttFile'); if (f) f.addEventListener('change', e => aiAttPickFiles(e.target.files));
   const b = byId('aiAttExtractBtn'); if (b) b.addEventListener('click', aiAttExtract);
   const drop = byId('aiAttDrop');

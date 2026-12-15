@@ -735,8 +735,25 @@
       </div>
     </div>
 
-    <div class="scan-result-card">
-      <h3 class="sec-title" style="margin-top:0;">📥 ស្រង់វត្តមានពីរូបថត / PDF</h3>
+    <div class="scan-result-card" style="margin-bottom:14px;">
+      <h3 class="sec-title" style="margin-top:0;">📊 ស្រង់វត្តមានពីការស្កេន QR</h3>
+      <p class="scan-hint" style="margin-top:0;">ស្រង់ទិន្នន័យស្កេនចូល-ចេញក្នុងប្រព័ន្ធតាមខែ៖ អ្នកមកយឺត ស្កេនមិនគ្រប់ មិនទាន់កត់ អវត្តមាន ច្បាប់ និង OT — រួចឱ្យ AI សង្ខេប ឬឆ្លើយសំណួរ។</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+        <input type="month" id="aiScanMonth">
+        <button id="aiScanLoadBtn">📥 ស្រង់វត្តមាន</button>
+        <button id="aiScanSumBtn" disabled>✨ AI សង្ខេប</button>
+      </div>
+      <div id="aiScanTable"></div>
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <input type="text" id="aiScanQ" placeholder="សួរ AI ឧ. តើអ្នកណាមកយឺតច្រើនជាងគេ?" style="flex:1;">
+        <button id="aiScanAskBtn" disabled>ផ្ញើ</button>
+      </div>
+      <div id="aiScanAnswer" style="margin-top:10px;"></div>
+    </div>
+
+    <details class="scan-result-card">
+      <summary style="cursor:pointer;font-weight:600;font-size:0.85rem;">📥 ស្រង់ពីរូបថត / PDF (ប្រភពក្រៅប្រព័ន្ធ)</summary>
+      <div style="margin-top:10px;">
       <p class="scan-hint" style="margin-top:0;">
         ថតរូប ឬ upload តារាងវត្តមាន (ម៉ាស៊ីនស្កេនមេដៃ, ក្រដាសចុះឈ្មោះ, PDF) → AI ស្រង់ម៉ោងចូល/ចេញ/សម្រាក → ពិនិត្យនិងកែ → បញ្ចូលក្នុងតារាងវត្តមាន។
         AI អាចអានខុស សូមពិនិត្យមុនបញ្ចូលជានិច្ច។
@@ -758,7 +775,8 @@
       <div id="aiAttFileInfo" class="scan-hint" style="margin:0 0 6px;"></div>
       <div id="aiAttStatus" style="font-size:0.82rem;"></div>
       <div id="aiAttResult"></div>
-    </div>
+      </div>
+    </details>
   </div>
 
   <div id="fdcTab" class="tab-content">
