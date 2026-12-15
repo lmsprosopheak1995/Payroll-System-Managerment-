@@ -754,6 +754,13 @@
     <details class="scan-result-card">
       <summary style="cursor:pointer;font-weight:600;font-size:0.85rem;">📥 ស្រង់ពីរូបថត / PDF (ប្រភពក្រៅប្រព័ន្ធ)</summary>
       <div style="margin-top:10px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;padding-bottom:12px;border-bottom:1px dashed var(--border);">
+          <strong style="font-size:0.8rem;">📄 Template (CSV)៖</strong>
+          <button class="secondary" type="button" id="aiTplDownBtn">⬇️ ទាញយក Template</button>
+          <button type="button" id="aiTplUpBtn">⬆️ Upload Template</button>
+          <input type="file" id="aiTplFile" accept=".csv,text/csv" style="display:none;">
+          <span class="scan-hint" style="margin:0;">បំពេញម៉ោងក្នុង Excel → Save As «CSV UTF-8» → Upload មកវិញ → ពិនិត្យ → បញ្ចូល។</span>
+        </div>
       <p class="scan-hint" style="margin-top:0;">
         ថតរូប ឬ upload តារាងវត្តមាន (ម៉ាស៊ីនស្កេនមេដៃ, ក្រដាសចុះឈ្មោះ, PDF) → AI ស្រង់ម៉ោងចូល/ចេញ/សម្រាក → ពិនិត្យនិងកែ → បញ្ចូលក្នុងតារាងវត្តមាន។
         AI អាចអានខុស សូមពិនិត្យមុនបញ្ចូលជានិច្ច។

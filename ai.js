@@ -387,6 +387,66 @@ async function aiAttApply() {
   customAlert(`បញ្ចូលវត្តមានរួច ${saved} ជួរ` + (skipped ? `\nរំលង ${skipped} ជួរ (មានទិន្នន័យរួច — ធីក "សរសេរជាន់លើ" បើចង់ជំនួស)` : '') + (locked ? `\nរំលង ${locked} ជួរ (ខែត្រូវបានបិទ: ${[...lockedMonths].join(', ')})` : ''));
 }
 
+// ------------------------------------------------ Template CSV (download / upload) ----
+const AI_TPL_HEAD = ['ថ្ងៃ (YYYY-MM-DD)', 'អត្តលេខ', 'ឈ្មោះ', 'ម៉ោងចូល', 'ម៉ោងចេញសម្រាក', 'ម៉ោងចូលវិញ', 'ម៉ោងចេញ'];
+
+function aiTplDownload() {
+  const date = (byId('aiAttDate') && byId('aiAttDate').value) || todayStr();
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const lines = [AI_TPL_HEAD.map(q).join(',')];
+  activeEmployeesList().forEach(e => lines.push([date, e.username || '', e.name, '', '', '', ''].map(q).join(',')));
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `attendance-template-${date}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function aiParseCsv(text) {
+  text = text.replace(/^\ufeff/, '');
+  const first = text.split(/\r?\n/)[0] || '';
+  const delim = [',', ';', '\t'].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === delim) { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(x => String(x).trim() !== ''));
+}
+
+async function aiTplUpload(file) {
+  if (!file) return;
+  const status = byId('aiAttStatus');
+  try {
+    const rows = aiParseCsv(await file.text());
+    if (rows.length < 2) throw new Error('ឯកសារគ្មានទិន្នន័យ');
+    const defDate = (byId('aiAttDate') && byId('aiAttDate').value) || todayStr();
+    const year = defDate.slice(0, 4);
+    aiAttRows = rows.slice(1).map(c => {
+      const row = {
+        date: aiNormDate(c[0], year) || defDate,
+        rawId: String(c[1] || '').trim(), rawName: String(c[2] || '').trim(),
+        checkin: aiNormTime(c[3]), breakOut: aiNormTime(c[4]), breakIn: aiNormTime(c[5]), checkout: aiNormTime(c[6]),
+      };
+      row.empId = aiMatchEmployee(row.rawId, row.rawName);
+      row.include = !!row.empId && !!(row.checkin || row.checkout);
+      return row;
+    }).filter(r => r.checkin || r.checkout);
+    if (!aiAttRows.length) { if (status) { status.textContent = '✕ គ្មានជួរណាមានម៉ោងទេ — សូមបំពេញម៉ោងក្នុង Template'; status.style.color = 'var(--danger)'; } }
+    else if (status) { status.textContent = `✓ អាន Template បាន ${aiAttRows.length} ជួរ — សូមពិនិត្យមុនបញ្ចូល`; status.style.color = 'var(--success)'; }
+    renderAiAttTable();
+  } catch (e) {
+    if (status) { status.textContent = '✕ អាន Template មិនបាន៖ ' + e.message; status.style.color = 'var(--danger)'; }
+  } finally { byId('aiTplFile').value = ''; }
+}
+
 // ------------------------------------------------------ ID card AI scan ----
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -473,6 +533,9 @@ function initAI() {
   const aq = byId('aiScanQ'); if (aq) aq.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const q = aq.value.trim(); if (q) aiScanAsk(q); } });
   const f = byId('aiAttFile'); if (f) f.addEventListener('change', e => aiAttPickFiles(e.target.files));
   const b = byId('aiAttExtractBtn'); if (b) b.addEventListener('click', aiAttExtract);
+  const td = byId('aiTplDownBtn'); if (td) td.addEventListener('click', aiTplDownload);
+  const tu = byId('aiTplUpBtn'); if (tu) tu.addEventListener('click', () => byId('aiTplFile').click());
+  const tf = byId('aiTplFile'); if (tf) tf.addEventListener('change', e => aiTplUpload(e.target.files[0]));
   const drop = byId('aiAttDrop');
   if (drop) {
     ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.style.borderColor = 'var(--primary, #0d9488)'; }));
