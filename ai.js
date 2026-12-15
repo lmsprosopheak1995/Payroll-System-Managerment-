@@ -120,6 +120,22 @@ function aiScanCollect(month) {
   });
 }
 
+// បើកតារាងវត្តមានការងារ តាមខែដែលបានជ្រើស (និងបុគ្គលិកម្នាក់ បើបញ្ជាក់)
+function aiScanViewAttendance(empId) {
+  const mi = byId('attendanceMonth');
+  if (mi) mi.value = aiScanMonth();
+  showTab('attendance');
+  if (empId) {
+    const sel = byId('attendanceEmployeeSelect');
+    if (sel) {
+      sel.value = empId;
+      const si = byId('attendanceSearch'), e = empById(empId);
+      if (si && e) si.value = employeeLabel(e);
+      renderAttendanceTab();
+    }
+  }
+}
+
 function aiScanMonth() { const el = byId('aiScanMonth'); return (el && el.value) || todayStr().slice(0, 7); }
 
 function aiScanLoad() {
@@ -133,7 +149,7 @@ function aiScanLoad() {
   box.innerHTML = `<div class="table-wrap"><table>
     <thead><tr><th>បុគ្គលិក</th><th>មកធ្វើការ</th><th>យឺត</th><th>ស្កេនមិនគ្រប់</th><th>មិនទាន់កត់</th><th>អវត្តមាន</th><th>ច្បាប់</th><th>OT (ម៉ោង)</th></tr></thead>
     <tbody>${aiScanData.map(o => `<tr>
-      <td>${escapeHtml(o.label)}</td><td>${o.work}</td>
+      <td>${escapeHtml(o.label)} <a href="#" title="មើលវត្តមានបុគ្គលិកនេះ" onclick="aiScanViewAttendance('${o.id}');return false;" style="text-decoration:none;">👁</a></td><td>${o.work}</td>
       <td>${cell(o.late.length, o.late, true)}</td><td>${cell(o.incomplete.length, o.incomplete, true)}</td>
       <td>${cell(o.unmarked.length, o.unmarked, false)}</td><td>${cell(o.absent.length, o.absent, true)}</td>
       <td>${o.leave || '-'}</td><td>${o.ot || '-'}</td></tr>`).join('')}</tbody>
@@ -702,6 +718,7 @@ function initAI() {
   byId('aiSaveKeyBtn').addEventListener('click', saveAiApiKeyFromForm);
   const d = byId('aiAttDate'); if (d) d.value = todayStr();
   const sm = byId('aiScanMonth'); if (sm) { sm.value = todayStr().slice(0, 7); sm.addEventListener('change', aiScanLoad); }
+  const vb = byId('aiScanViewBtn'); if (vb) vb.addEventListener('click', () => aiScanViewAttendance(''));
   const lb = byId('aiScanLoadBtn'); if (lb) lb.addEventListener('click', aiScanLoad);
   const sb = byId('aiScanSumBtn'); if (sb) sb.addEventListener('click', () => aiScanAsk(''));
   const ab = byId('aiScanAskBtn'); if (ab) ab.addEventListener('click', () => { const q = (byId('aiScanQ').value || '').trim(); if (q) aiScanAsk(q); });
