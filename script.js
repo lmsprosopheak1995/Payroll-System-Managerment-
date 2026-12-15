@@ -317,6 +317,7 @@ function rowToEmployee(r) {
     username: r.username || '',
     photo: r.photo || '',
     idCard: r.id_card || '',
+    gender: r.gender || '',
   };
 }
 
@@ -335,6 +336,7 @@ function employeeToRow(e) {
   };
   if (e._photoDirty) row.photo = e.photo || null; // ផ្ញើ photo តែពេលមានការប្តូរ
   if (e._idCardDirty) row.id_card = e.idCard || null;
+  if (e._genderDirty) row.gender = e.gender || null;
   return row;
 }
 
@@ -355,16 +357,17 @@ function attRecordToRow(date, empId, rec) {
 }
 
 // ---- load from Supabase ----
+let genderColumnAvailable = true; // false = ជួរ `gender` មិនទាន់មាន (ដំណើរការ employees-gender.sql)
 let idCardColumnAvailable = true; // false = ជួរ `id_card` មិនទាន់មាន (ដំណើរការ employees.sql)
 let photoColumnAvailable = true; // false = ជួរ `photo` មិនទាន់មានក្នុងតារាង employees (ដំណើរការ employees.sql)
 async function loadData() {
   const cols = 'id, name, position, dept, phone, email, start_date, salary, status, username, created_at';
   // ព្យាយាមទាញជួរបន្ថែម (photo, id_card) — បើមិនទាន់មានក្នុងតារាង ថយទៅជម្រើសតូចជាង
-  const attempts = [[', photo, id_card', true, true], [', photo', true, false], ['', false, false]];
+  const attempts = [[', photo, id_card, gender', true, true, true], [', photo, id_card', true, true, false], [', photo', true, false, false], ['', false, false, false]];
   let res = null;
-  for (const [extra, hasPhoto, hasId] of attempts) {
+  for (const [extra, hasPhoto, hasId, hasGender] of attempts) {
     res = await supabaseClient.from('employees').select(cols + extra).order('created_at', { ascending: true });
-    if (!res.error) { photoColumnAvailable = hasPhoto; idCardColumnAvailable = hasId; break; }
+    if (!res.error) { photoColumnAvailable = hasPhoto; idCardColumnAvailable = hasId; genderColumnAvailable = hasGender; break; }
   }
   const { data, error } = res;
   if (error) {
@@ -2443,6 +2446,7 @@ function renderTable() {
       <td>${avatarHtml(e)}</td>
       <td>${escapeHtml(e.username) || '-'}</td>
       <td>${escapeHtml(e.name)}</td>
+      <td>${e.gender === 'F' ? 'ស្រី' : e.gender === 'M' ? 'ប្រុស' : '-'}</td>
       <td>${escapeHtml(e.position)}</td>
       <td>${escapeHtml(e.dept)}</td>
       <td>${e.salary !== '' && e.salary !== null && e.salary !== undefined ? '$' + fmtUSD(parseFloat(e.salary) || 0) : '-'}</td>
@@ -2560,6 +2564,7 @@ function openAddModal() {
   document.getElementById('empDept').value = '';
   document.getElementById('empPhone').value = '';
   document.getElementById('empIdCard').value = '';
+  document.getElementById('empGender').value = '';
   document.getElementById('empStartDate').value = '';
   document.getElementById('empSalary').value = '';
   document.getElementById('empStatus').value = 'active';
@@ -2583,6 +2588,7 @@ function openEditModal(id) {
   document.getElementById('empDept').value = e.dept || '';
   document.getElementById('empPhone').value = e.phone || '';
   document.getElementById('empIdCard').value = e.idCard || '';
+  document.getElementById('empGender').value = e.gender || '';
   document.getElementById('empStartDate').value = e.startDate || '';
   document.getElementById('empSalary').value = e.salary || '';
   document.getElementById('empStatus').value = e.status || 'active';
@@ -2639,6 +2645,12 @@ async function saveEmployee() {
     data.idCard = idCard;
     data._idCardDirty = true;
   }
+  const gender = document.getElementById('empGender').value;
+  if (gender !== ((existingEmp && existingEmp.gender) || '')) {
+    if (!genderColumnAvailable) { customAlert('មិនទាន់អាចរក្សាទុកភេទបានទេ — សូមដំណើរការ employees-gender.sql ក្នុង Supabase → SQL Editor ជាមុនសិន (បន្ថែមជួរ gender)'); return; }
+    data.gender = gender;
+    data._genderDirty = true;
+  }
   if (pendingPhoto !== undefined) {
     if (!photoColumnAvailable) { customAlert('មិនទាន់អាចរក្សាទុករូបថតបានទេ — សូមដំណើរការ employees.sql ក្នុង Supabase ជាមុនសិន (បន្ថែមជួរ និងសិទ្ធិ photo)'); return; }
     data.photo = pendingPhoto;
@@ -2675,6 +2687,7 @@ async function saveEmployee() {
   closeModal();
   delete savedEmp._photoDirty;
   delete savedEmp._idCardDirty;
+  delete savedEmp._genderDirty;
   if (passwordInput) {
     const { error } = await supabaseClient.rpc('set_employee_password', {
       p_employee_id: savedEmp.id,
@@ -2719,9 +2732,9 @@ function exportCSV() {
     customAlert('មិនមានទិន្នន័យសម្រាប់នាំចេញទេ');
     return;
   }
-  const headers = ['ឈ្មោះ', 'តួនាទី', 'ផ្នែក', 'ទូរស័ព្ទ', 'អត្តសញ្ញាណប័ណ្ណ', 'ថ្ងៃចូលធ្វើការ', 'ប្រាក់ខែ', 'ស្ថានភាព'];
+  const headers = ['ឈ្មោះ', 'ភេទ', 'តួនាទី', 'ផ្នែក', 'ទូរស័ព្ទ', 'អត្តសញ្ញាណប័ណ្ណ', 'ថ្ងៃចូលធ្វើការ', 'ប្រាក់ខែ', 'ស្ថានភាព'];
   const rows = employees.map(e => [
-    e.name, e.position, e.dept, e.phone || '', e.idCard || '', e.startDate || '', e.salary || '', e.status
+    e.name, e.gender === 'F' ? 'ស្រី' : e.gender === 'M' ? 'ប្រុស' : '', e.position, e.dept, e.phone || '', e.idCard || '', e.startDate || '', e.salary || '', e.status
   ]);
   let csv = '\uFEFF' + headers.join(',') + '\n' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
