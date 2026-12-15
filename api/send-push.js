@@ -6,7 +6,7 @@
 // Environment variables (Vercel → Project → Settings → Environment Variables):
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (ឧ. mailto:you@example.com)
 //   SUPABASE_URL, SUPABASE_ANON_KEY
-//   SUPABASE_SERVICE_ROLE_KEY   ← សម្ងាត់! ប្រើតែនៅ server នេះប៉ុណ្ណោះ មិនដាក់ក្នុង browser/GitHub
+//   SUPABASE_SERVICE_ROLE_KEY (ឬឈ្មោះចាស់ SUPABASE_SERVICE_KEY)   ← សម្ងាត់! ប្រើតែនៅ server នេះប៉ុណ្ណោះ មិនដាក់ក្នុង browser/GitHub
 const webpush = require('web-push');
 
 const MAX_RECIPIENTS = 200;
@@ -28,9 +28,18 @@ module.exports = async (req, res) => {
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
 
-  const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY } = process.env;
+  const env = process.env;
+  // ទទួលឈ្មោះអថេរជំនួស (ឧ. គម្រោងមាន SUPABASE_SERVICE_KEY ស្រាប់ សម្រាប់ bot Telegram)
+  const SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_KEY;
+  const SUPABASE_ANON_KEY = env.SUPABASE_ANON_KEY || env.SUPABASE_KEY || env.SUPABASE_PUBLIC_KEY;
+  const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, SUPABASE_URL } = env;
   // បង្ហាញតែ "ឈ្មោះ" អថេរដែលខ្វះ (មិនបង្ហាញតម្លៃ) ដើម្បីងាយរកមូលហេតុ
-  const missing = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'].filter(k => !process.env[k]);
+  const missing = [];
+  if (!VAPID_PUBLIC_KEY) missing.push('VAPID_PUBLIC_KEY');
+  if (!VAPID_PRIVATE_KEY) missing.push('VAPID_PRIVATE_KEY');
+  if (!SUPABASE_URL) missing.push('SUPABASE_URL');
+  if (!SUPABASE_ANON_KEY) missing.push('SUPABASE_ANON_KEY');
+  if (!SUPABASE_SERVICE_ROLE_KEY) missing.push('SUPABASE_SERVICE_ROLE_KEY (ឬ SUPABASE_SERVICE_KEY)');
   if (missing.length) return res.status(500).json({ error: 'server_not_configured', missing });
 
   // ១) ផ្ទៀងផ្ទាត់ថាអ្នកហៅជា admin (ប្រើ session token ដូចកម្មវិធី admin)
