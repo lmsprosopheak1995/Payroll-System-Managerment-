@@ -478,7 +478,7 @@
       card.appendChild(h('div', { style: 'margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(128,128,128,.12);font-size:.86rem;line-height:1.6;' },
         h('b', { text: 'AI៖ ' }), R.ai.summary, R.ai.concerns.length ? h('div', { style: 'opacity:.85;margin-top:4px;', text: 'ចំណុចព្រួយបារម្ភ៖ ' + R.ai.concerns.join(' · ') }) : null));
     } else {
-      card.appendChild(h('div', { style: 'margin-top:8px;font-size:.82rem;color:#f59e0b;', text: 'មិនមាន AI (មិនទាន់ភ្ជាប់ Gemini API Key ក្នុង Tab «AI ជំនួយការ») — ត្រូវ Admin សម្រេច' }));
+      card.appendChild(h('div', { style: 'margin-top:8px;font-size:.82rem;color:#f59e0b;', text: 'មិនមាន AI (មិនទាន់ភ្ជាប់ Gemini API Key ក្នុង Tab «AI ស្រង់វត្តមានការងារ») — ត្រូវ Admin សម្រេច' }));
     }
     card.appendChild(h('div', { style: 'margin-top:10px;font-weight:700;', text: R.auto ? '✅ ហានិភ័យទាប — AI អនុម័តដោយស្វ័យប្រវត្តិ' : '📨 ត្រូវការ Admin សម្រេច' }));
     card.appendChild(h('div', { style: 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' },

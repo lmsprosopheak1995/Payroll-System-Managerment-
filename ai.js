@@ -1,6 +1,7 @@
 /* ==========================================================================
-   ai.js — មុខងារ AI ជំនួយការ៖ ជជែក, សង្ខេប/វិភាគស្វ័យប្រវត្តិ, ស្កេនអត្តសញ្ញាណប័ណ្ណ
-   ត្រូវការ Google Gemini API Key (ដាក់ក្នុង Tab "AI ជំនួយការ" → ការកំណត់)។
+   ai.js — មុខងារ AI ស្រង់វត្តមានការងារ៖ អានរូបថត/PDF តារាងវត្តមាន → ស្រង់ម៉ោងចូល-ចេញ → ពិនិត្យ → បញ្ចូលក្នុងតារាងវត្តមាន
+   (ក៏មាន៖ ស្កេនអត្តសញ្ញាណប័ណ្ណ ក្នុងទម្រង់បុគ្គលិក និង callAiApi សម្រាប់ workers.js)
+   ត្រូវការ Google Gemini API Key (ដាក់ក្នុង Tab "AI ស្រង់វត្តមានការងារ" → ការកំណត់)។
    Key ត្រូវបានរក្សាទុកនៅលើម៉ាស៊ីននេះប៉ុណ្ណោះ (localStorage) មិនផ្ញើទៅ Supabase ទេ។
    (ឯកសារនេះត្រូវផ្ទុកបន្ទាប់ពី features.js និងមុន script.js)
    ========================================================================== */
@@ -9,7 +10,6 @@ const AI_SETTINGS_KEY = 'ai_assistant_settings_v1';
 const AI_MODEL = 'gemini-3.6-flash';
 const AI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
 
-let aiChatMessages = []; // { role: 'user'|'assistant', text }
 let aiBusy = false;
 
 // ------------------------------------------------------------- settings ----
@@ -44,7 +44,7 @@ function renderAiKeyStatus() {
   box.innerHTML = has
     ? `<span style="color:var(--success);font-weight:700;">✓ បានភ្ជាប់ API Key រួចហើយ</span> <button type="button" class="secondary" style="padding:4px 10px;font-size:0.72rem;margin-left:8px;" onclick="clearAiApiKey()">លុប Key</button>`
     : `<span style="color:var(--danger);font-weight:700;">✕ មិនទាន់បានភ្ជាប់ API Key ទេ</span>`;
-  ['aiChatSendBtn', 'aiInsightBtn', 'aiScanBtnModal'].forEach(id => {
+  ['aiAttExtractBtn', 'aiScanBtnModal'].forEach(id => {
     const el = byId(id);
     if (el) el.disabled = !has;
   });
@@ -61,7 +61,7 @@ function toGeminiContents(messages) {
 
 async function callAiApi({ system, messages, maxTokens }) {
   const key = aiApiKey();
-  if (!key) { customAlert('សូមភ្ជាប់ Google Gemini API Key ជាមុនសិន (Tab "AI ជំនួយការ")'); return null; }
+  if (!key) { customAlert('សូមភ្ជាប់ Google Gemini API Key ជាមុនសិន (Tab "AI ស្រង់វត្តមានការងារ")'); return null; }
   try {
     const url = `${AI_API_BASE}${AI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
     const body = {
@@ -93,164 +93,229 @@ async function callAiApi({ system, messages, maxTokens }) {
   }
 }
 
-// ------------------------------------------------------------- data context
-function buildMonthlyContextForAI(month) {
-  const active = activeEmployeesList();
-  const dates = daysInMonth(month);
-  let payrollTotal = 0, otHours = 0, lateDays = 0, leaveDays = 0, absentDays = 0, workDays = 0;
-  const perEmployee = [];
-  active.forEach(e => {
-    let eLate = 0, eLeave = 0, eAbsent = 0, eWork = 0, eOt = 0, ePay = 0;
-    dates.forEach(d => {
-      const rec = (attendance[d] && attendance[d][e.id]) || {};
-      const r = computeRow(e, rec, d);
-      ePay += r.total; eOt += r.otHours;
-      if (r.late) eLate++;
-      if (r.status === 'leave') eLeave++;
-      if (r.status === 'absent') eAbsent++;
-      if (r.status === 'present') eWork++;
-    });
-    const adj = getPayrollAdjustmentUSD(e.id, month);
-    ePay += adj.net;
-    payrollTotal += ePay; otHours += eOt; lateDays += eLate; leaveDays += eLeave; absentDays += eAbsent; workDays += eWork;
-    perEmployee.push({
-      name: e.name, dept: e.dept || '', position: e.position || '',
-      workDays: eWork, lateDays: eLate, leaveDays: eLeave, absentDays: eAbsent,
-      otHours: +eOt.toFixed(1), payUSD: +ePay.toFixed(2),
-    });
+// =================================================== AI ស្រង់វត្តមានការងារ ====
+// ដំណើរការ៖ ជ្រើសរូបថត/PDF → AI ស្រង់ (ថ្ងៃ, អត្តលេខ/ឈ្មោះ, ម៉ោង ៤ ដង) → តារាងពិនិត្យ/កែ → បញ្ចូលក្នុង attendance
+let aiAttRows = [];   // { include, date, empId, rawId, rawName, checkin, breakOut, breakIn, checkout }
+let aiAttFiles = [];  // File[]
+
+function aiNorm(s) { return String(s || '').replace(/[\s\u200b.\-_]/g, '').toLowerCase(); }
+
+// ម៉ោង → "HH:MM" (24h) ឬ '' បើអានមិនបាន
+function aiNormTime(v) {
+  if (v == null) return '';
+  let s = String(v).trim().toLowerCase();
+  if (!s) return '';
+  const pm = /pm|ល្ងាច/.test(s), am = /am|ព្រឹក/.test(s);
+  const m = s.match(/(\d{1,2})\s*[:.hH]\s*(\d{2})/) || s.match(/^(\d{1,2})(\d{2})$/);
+  if (!m) return '';
+  let h = +m[1]; const mi = +m[2];
+  if (mi > 59 || h > 24) return '';
+  if (pm && h < 12) h += 12;
+  if (am && h === 12) h = 0;
+  if (h === 24) h = 0;
+  return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+}
+
+// ថ្ងៃ → "YYYY-MM-DD" ឬ '' ; fallbackYear ប្រើពេលគ្មានឆ្នាំ
+function aiNormDate(v, fallbackYear) {
+  const s = String(v || '').trim();
+  if (!s) return '';
+  let m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+  if (m) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+  m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/);
+  if (m) {
+    let y = +m[3]; if (y < 100) y += 2000;
+    return `${y}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`; // dd/mm/yyyy
+  }
+  m = s.match(/^(\d{1,2})[-\/.](\d{1,2})$/);
+  if (m && fallbackYear) return `${fallbackYear}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+  return '';
+}
+
+function aiMatchEmployee(rawId, rawName) {
+  const list = activeEmployeesList();
+  const id = aiNorm(rawId), name = aiNorm(rawName);
+  if (id) {
+    const hit = list.find(e => aiNorm(e.username) === id || aiNorm(e.id) === id);
+    if (hit) return hit.id;
+  }
+  if (name) {
+    const exact = list.filter(e => aiNorm(e.name) === name);
+    if (exact.length === 1) return exact[0].id;
+    const part = list.filter(e => { const n = aiNorm(e.name); return n && (n.includes(name) || name.includes(n)); });
+    if (part.length === 1) return part[0].id;
+  }
+  return '';
+}
+
+function aiAttHasExisting(date, empId) {
+  const r = attendance[date] && attendance[date][empId];
+  return !!(r && (r.status || r.checkin || r.checkout));
+}
+
+// បង្រួមរូបធំ ដើម្បីផ្ញើលឿន; PDF ផ្ញើដូចដើម
+function aiPrepareFile(file) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      if (!file.type.startsWith('image/') || file.type === 'image/gif') {
+        return resolve({ mime: file.type || 'application/pdf', data: await fileToBase64(file) });
+      }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const max = 2200, k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve({ mime: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.9).split(',')[1] });
+      };
+      img.onerror = async () => { URL.revokeObjectURL(url); resolve({ mime: file.type, data: await fileToBase64(file) }); };
+      img.src = url;
+    } catch (e) { reject(e); }
   });
-  return {
-    month,
-    employeeCount: active.length,
-    totals: {
-      payrollUSD: +payrollTotal.toFixed(2), otHours: +otHours.toFixed(1),
-      lateDays, leaveDays, absentDays, workDays,
-    },
-    perEmployee,
-  };
 }
 
-// ព័ត៌មានអំពីមុខងារនានារបស់ប្រព័ន្ធ — ឱ្យ AI ស្គាល់ ដើម្បីអាចឆ្លើយសំណួរ "របៀបប្រើ"/"មានមុខងារអី" បាន
-const APP_FEATURES_DESCRIPTION =
-  'ឈ្មោះប្រព័ន្ធ៖ "HP Check Me" — កម្មវិធីគ្រប់គ្រងបុគ្គលិក វត្តមាន និងប្រាក់ខែ (ភាសាខ្មែរ, desktop app)។ មុខងារសំខាន់ៗមានៈ\n' +
-  '- 📊 Dashboard៖ ស្ថិតិប្រចាំថ្ងៃ/ខែ (អ្នកមកធ្វើការ អ្នកយឺត អ្នកសុំច្បាប់ អ្នកអវត្តមាន អ្នកមិនទាន់ស្កេន) ក្រាហ្វិកវត្តមាន ៧ថ្ងៃចុងក្រោយ។\n' +
-  '- 👥 បញ្ជីបុគ្គលិក៖ បន្ថែម/កែប្រែ/លុបព័ត៌មានបុគ្គលិក (ឈ្មោះ តួនាទី ផ្នែក ទូរស័ព្ទ អត្តសញ្ញាណប័ណ្ណ ថ្ងៃចូលធ្វើការ ប្រាក់ខែ ស្ថានភាព រូបថត គណនីចូលទំព័របុគ្គលិក)។ អាចស្កេនអត្តសញ្ញាណប័ណ្ណដោយ AI ដើម្បីបំពេញស្វ័យប្រវត្តិ។\n' +
-  '- 🗓 តារាងវត្តមានការងារ៖ មើល/កែប្រែម៉ោងចូល-ចេញ ស្ថានភាព (មកធ្វើការ/ច្បាប់/អវត្តមាន) របស់បុគ្គលិកម្នាក់ៗតាមខែ អាច export CSV។\n' +
-  '- 📷 ស្កេនចូល-ចេញ៖ បុគ្គលិកស្កេនកូដ QR កន្លែងធ្វើការ (ឬកូដផ្ទាល់ខ្លួន) ដើម្បីកត់ត្រាម៉ោងចូល/ចេញ — មានផ្ទៀងផ្ទាត់ទីតាំង (Geofence) ។\n' +
-  '- 📝 Leave / Overtime៖ បុគ្គលិកស្នើសុំច្បាប់ ឬស្នើម៉ោងបន្ថែម (OT) អ្នកគ្រប់គ្រងអនុម័ត/បដិសេធ។\n' +
-  '- 🌴 ច្បាប់ប្រចាំឆ្នាំ៖ គណនា/តាមដានចំនួនថ្ងៃច្បាប់ប្រចាំឆ្នាំដែលនៅសល់របស់បុគ្គលិកម្នាក់ៗ។\n' +
-  '- 🔔 Push Notifications៖ ផ្ញើសារ/សេចក្តីជូនដំណឹងទៅបុគ្គលិក (ទាំងអស់ ឬជាក់លាក់)។\n' +
-  '- 💬 Feedback៖ បុគ្គលិកផ្ញើមតិត្អូញត្អែរ/សំណូមពរ អ្នកគ្រប់គ្រងមើលនិងឆ្លើយតប។\n' +
-  '- 🕒 Shift៖ បង្កើតវេនការងារ និងចាត់តាំងបុគ្គលិកទៅតាមវេន។\n' +
-  '- 💰 អត្ថប្រយោជន៍ & ប្រាក់កាត់៖ បន្ថែមធាតុប្រាក់បន្ថែម/ប្រាក់កាត់ (ថេរ ឬប្រែប្រួលប្រចាំខែ) ជា USD ឬ Riel ក្នុងប្រាក់ខែបុគ្គលិកម្នាក់ៗ។\n' +
-  '- យឺត/ច្បាប់ → កាត់លុយ៖ កំណត់ច្បាប់កាត់ប្រាក់ខែពេលមកយឺត ឬសុំច្បាប់ (grace time អត្រាកាត់ជាម៉ោង/ថ្ងៃ)។\n' +
-  '- 🎁 បំណាច់ឆ្នាំ៖ គណនា/ផ្តល់ប្រាក់បំណាច់ចុងឆ្នាំតាមចំនួនឆ្នាំបម្រើការ ឬអត្រាថេរ។\n' +
-  '- ⚙️ Setting៖ កំណត់ម៉ោងចូលស្តង់ដារ ចំនួនម៉ោង/ថ្ងៃ អត្រា OT ប្រាក់បាយ ថ្ងៃធ្វើការ/ខែ អត្រាប្តូររូបិយប័ណ្ណ ថ្ងៃបុណ្យ ពាក្យសម្ងាត់អ្នកគ្រប់គ្រង កូដ QR កន្លែងធ្វើការ។\n' +
-  '- 🤖 AI ជំនួយការ៖ ទំព័រនេះ (ជជែក + វិភាគស្វ័យប្រវត្តិ + ស្កេនអត្តសញ្ញាណប័ណ្ណ)។\n' +
-  'ប្រព័ន្ធនេះជា desktop app (Electron) ភ្ជាប់ទិន្នន័យតាម Supabase, មិនមែនគេហទំព័រ web ទូទៅទេ។';
-
-const AI_SYSTEM_PROMPT =
-  'អ្នកគឺជា AI ជំនួយការសម្រាប់ប្រព័ន្ធគ្រប់គ្រងបុគ្គលិក/ប្រាក់ខែ (HR & Payroll) ជាភាសាខ្មែរ។ ' +
-  'ខាងក្រោមនេះជាការពិពណ៌នាមុខងារទាំងអស់ក្នុងប្រព័ន្ធ ដែលអ្នកអាចប្រើឆ្លើយសំណួរ "តើប្រព័ន្ធនេះមានមុខងារអី" ឬ "ធ្វើម៉េចប្រើ X":\n\n' +
-  APP_FEATURES_DESCRIPTION + '\n\n' +
-  'ណែនាំការឆ្លើយ៖ ឆ្លើយខ្លី ច្បាស់លាស់ ជាភាសាខ្មែរ (លើកលែងតែគេសួរជាភាសាអង់គ្លេស)។ ' +
-  'ប្រសិនបើសំណួរអំពីមុខងារ/របៀបប្រើប្រាស់ប្រព័ន្ធ សូមឆ្លើយផ្អែកលើការពិពណ៌នាខាងលើ។ ' +
-  'ប្រសិនបើសំណួរអំពីលេខ/ស្ថិតិជាក់ស្តែង សូមប្រើតែទិន្នន័យដែលបានផ្តល់ឱ្យក្នុង context (JSON) ប៉ុណ្ណោះ កុំប្រឌិតលេខ ហើយប្រសិនបើមិនមានទិន្នន័យគ្រប់គ្រាន់ សូមប្រាប់ត្រង់ៗ។';
-
-// ------------------------------------------------------------------- chat --
-function aiChatMonth() {
-  const el = byId('aiChatMonth');
-  return (el && el.value) || todayStr().slice(0, 7);
+function aiAttPickFiles(fileList) {
+  aiAttFiles = Array.from(fileList || []);
+  const el = byId('aiAttFileInfo');
+  if (el) el.textContent = aiAttFiles.length ? `បានជ្រើស ${aiAttFiles.length} ឯកសារ៖ ` + aiAttFiles.map(f => f.name).join(', ') : '';
 }
 
-function renderAiChat() {
-  const box = byId('aiChatMessages');
-  if (!box) return;
-  if (aiChatMessages.length === 0) {
-    box.innerHTML = `<div class="scan-hint" style="text-align:center;padding:20px 0;">💬 សួរអំពីវត្តមាន ប្រាក់ខែ ឬស្ថិតិបុគ្គលិកប្រចាំខែបាន — ឧ. "តើខែនេះមានអ្នកមកយឺតប៉ុន្មាននាក់?"</div>`;
-  } else {
-    box.innerHTML = aiChatMessages.map(m => `
-      <div class="ai-msg ${m.role}">
-        <div class="ai-msg-bubble">${escapeHtml(m.text).replace(/\n/g, '<br>')}</div>
-      </div>`).join('');
-  }
-  box.scrollTop = box.scrollHeight;
-}
-
-async function sendAiChat() {
-  if (aiBusy) return;
-  const input = byId('aiChatInput');
-  const text = (input.value || '').trim();
-  if (!text) return;
-  if (!aiApiKey()) { customAlert('សូមភ្ជាប់ Google Gemini API Key ជាមុនសិន'); return; }
-
-  aiChatMessages.push({ role: 'user', text });
-  input.value = '';
-  renderAiChat();
-
-  aiBusy = true;
-  const btn = byId('aiChatSendBtn');
-  if (btn) btn.disabled = true;
-  const chatBox = byId('aiChatMessages');
-  if (chatBox) {
-    chatBox.insertAdjacentHTML('beforeend', `<div class="ai-msg assistant" id="aiChatLoading"><div class="ai-msg-bubble">កំពុងគិត…</div></div>`);
-    chatBox.scrollTop = chatBox.scrollHeight;
-  }
-
-  const month = aiChatMonth();
-  const context = buildMonthlyContextForAI(month);
-  const dataMsg = `ទិន្នន័យសង្ខេបប្រចាំខែ ${month} (JSON):\n${JSON.stringify(context)}`;
-
-  const apiMessages = [
-    { role: 'user', content: dataMsg },
-    { role: 'assistant', content: 'យល់ព្រម ខ្ញុំបានទទួលទិន្នន័យរួចហើយ។ តើអ្នកចង់សួរអ្វី?' },
-    ...aiChatMessages.map(m => ({ role: m.role, content: m.text })),
-  ];
-
-  const reply = await callAiApi({ system: AI_SYSTEM_PROMPT, messages: apiMessages, maxTokens: 800 });
-  const loadingEl = byId('aiChatLoading');
-  if (loadingEl) loadingEl.remove();
-  if (reply) {
-    aiChatMessages.push({ role: 'assistant', text: reply });
-    renderAiChat();
-  }
-  aiBusy = false;
-  if (btn) btn.disabled = !aiApiKey() ? true : false;
-}
-
-function clearAiChat() {
-  aiChatMessages = [];
-  renderAiChat();
-}
-
-// --------------------------------------------------------------- insights --
-async function generateAiInsights() {
+async function aiAttExtract() {
   if (aiBusy) return;
   if (!aiApiKey()) { customAlert('សូមភ្ជាប់ Google Gemini API Key ជាមុនសិន'); return; }
-  const month = aiChatMonth();
-  const box = byId('aiInsightResult');
-  const btn = byId('aiInsightBtn');
-  aiBusy = true;
-  if (btn) btn.disabled = true;
-  if (box) box.innerHTML = `<div class="scan-hint">កំពុងវិភាគទិន្នន័យខែ ${month}…</div>`;
+  if (!aiAttFiles.length) { customAlert('សូមជ្រើសរូបថត ឬ PDF តារាងវត្តមានជាមុនសិន'); return; }
 
-  const context = buildMonthlyContextForAI(month);
+  const defDate = (byId('aiAttDate') && byId('aiAttDate').value) || todayStr();
+  const status = byId('aiAttStatus');
+  const btn = byId('aiAttExtractBtn');
+  aiBusy = true; if (btn) btn.disabled = true;
+  const setStatus = (t, color) => { if (status) { status.textContent = t; status.style.color = color || 'var(--text-muted)'; } };
+
+  const roster = activeEmployeesList().map(e => `${e.username || ''} | ${e.name}`).join('\n');
   const prompt =
-    `ខាងក្រោមនេះជាទិន្នន័យសង្ខេបវត្តមាន និងប្រាក់ខែរបស់បុគ្គលិកប្រចាំខែ ${month} (JSON):\n` +
-    `${JSON.stringify(context)}\n\n` +
-    'សូមវិភាគនិងសរសេរសេចក្តីសង្ខេបខ្លីៗជាភាសាខ្មែរ ជា bullet point (មិនលើសពី ៨ ចំណុច)៖\n' +
-    '- និន្នាការទូទៅ (វត្តមាន ការយឺត ការសុំច្បាប់ ប្រាក់ខែសរុប)\n' +
-    '- បុគ្គលិកដែលមានភាពមិនប្រក្រតី (យឺតញឹកញាប់ អវត្តមានច្រើន ឬ OT ខ្ពស់ខុសពីធម្មតា)\n' +
-    '- អនុសាសន៍ខ្លីៗសម្រាប់អ្នកគ្រប់គ្រង';
+    'នេះជារូបថត/ឯកសារតារាងវត្តមានការងារ (អាចជាតារាងពីម៉ាស៊ីនស្កេនមេដៃ/ផ្ទៃមុខ, ក្រដាសចុះហត្ថលេខា ឬ Excel)។ ' +
+    'សូមស្រង់ជួរនីមួយៗរបស់បុគ្គលិកម្នាក់ៗក្នុងមួយថ្ងៃ ហើយឆ្លើយតបជា JSON ប៉ុណ្ណោះ ក្នុងទម្រង់៖\n' +
+    '{"records":[{"date":"YYYY-MM-DD ឬទទេ","employeeId":"អត្តលេខ ឬទទេ","name":"ឈ្មោះ ឬទទេ","checkin":"HH:MM","breakOut":"HH:MM","breakIn":"HH:MM","checkout":"HH:MM"}]}\n' +
+    'ច្បាប់៖\n' +
+    '- ម៉ោងទាំងអស់ជា 24 ម៉ោង "HH:MM"។ បើអានមិនច្បាស់ ឬគ្មាន ដាក់ទទេ "" — កុំទាយ កុំប្រឌិត។\n' +
+    '- បើមានម៉ោងស្កេនច្រើនដងក្នុងមួយថ្ងៃ គ្មានស្លាក ៖ ដងទី១=checkin, ដងចុងក្រោយ=checkout; បើមាន ៤ ដង ដងទី២=breakOut ដងទី៣=breakIn; បើមាន ២ ដងគត់ មានតែ checkin និង checkout។\n' +
+    '- ថ្ងៃទី៖ ប្រើទម្រង់ YYYY-MM-DD; បើឯកសារគ្មានថ្ងៃទេ ដាក់ទទេ។ ឆ្នាំ/ខែ ដែលមិនបានសរសេរ សន្មតថា ' + defDate.slice(0, 7) + '។\n' +
+    '- លេខខ្មែរ (០-៩) ត្រូវបម្លែងជាលេខអារ៉ាប់។\n' +
+    '- មួយជួរក្នុងឯកសារ = មួយ record។ រំលងជួរក្បាលតារាង ជួរសរុប និងជួរទទេ។\n' +
+    'បញ្ជីបុគ្គលិកក្នុងប្រព័ន្ធ (អត្តលេខ | ឈ្មោះ) ជាជំនួយសម្រាប់ផ្គូផ្គងឈ្មោះ៖\n' + roster;
 
-  const reply = await callAiApi({ system: AI_SYSTEM_PROMPT, messages: [{ role: 'user', content: prompt }], maxTokens: 900 });
-  if (box) {
-    box.innerHTML = reply
-      ? `<div class="ai-insight-box">${escapeHtml(reply).replace(/\n/g, '<br>')}</div>`
-      : `<div class="scan-hint" style="color:var(--danger);">មិនអាចបង្កើតការវិភាគបានទេ</div>`;
+  try {
+    const all = [];
+    for (let i = 0; i < aiAttFiles.length; i++) {
+      setStatus(`⏳ កំពុងអានឯកសារទី ${i + 1}/${aiAttFiles.length}…`);
+      const f = await aiPrepareFile(aiAttFiles[i]);
+      const url = `${AI_API_BASE}${AI_MODEL}:generateContent?key=${encodeURIComponent(aiApiKey())}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ inline_data: { mime_type: f.mime, data: f.data } }, { text: prompt }] }],
+          generationConfig: { maxOutputTokens: 8192, temperature: 0, responseMimeType: 'application/json' },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error?.message || res.statusText);
+      const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+      const match = text.match(/\{[\s\S]*\}/);
+      if (!match) throw new Error('AI មិនបានឆ្លើយជា JSON ត្រឹមត្រូវ (ឯកសារទី ' + (i + 1) + ')');
+      let parsed; try { parsed = JSON.parse(match[0]); } catch (e) { throw new Error('អាន JSON មិនបាន (ឯកសារទី ' + (i + 1) + ') — ប្រហែលតារាងវែងពេក សូមបំបែកជាច្រើនរូប'); }
+      (parsed.records || []).forEach(r => all.push(r));
+    }
+
+    const year = defDate.slice(0, 4);
+    aiAttRows = all.map(r => {
+      const date = aiNormDate(r.date, year) || defDate;
+      const empId = aiMatchEmployee(r.employeeId, r.name);
+      const row = {
+        date, empId, rawId: String(r.employeeId || ''), rawName: String(r.name || ''),
+        checkin: aiNormTime(r.checkin), breakOut: aiNormTime(r.breakOut), breakIn: aiNormTime(r.breakIn), checkout: aiNormTime(r.checkout),
+      };
+      row.include = !!empId && !!(row.checkin || row.checkout);
+      return row;
+    }).filter(r => r.rawId || r.rawName || r.checkin || r.checkout);
+
+    if (!aiAttRows.length) setStatus('✕ មិនឃើញទិន្នន័យវត្តមានក្នុងឯកសារទេ', 'var(--danger)');
+    else setStatus(`✓ ស្រង់បាន ${aiAttRows.length} ជួរ — សូមពិនិត្យ/កែ មុនបញ្ចូល`, 'var(--success)');
+    renderAiAttTable();
+  } catch (e) {
+    console.error('AI attendance extract failed', e);
+    setStatus('✕ ស្រង់មិនជោគជ័យ៖ ' + e.message, 'var(--danger)');
+  } finally {
+    aiBusy = false;
+    if (btn) btn.disabled = !aiApiKey();
   }
-  aiBusy = false;
-  if (btn) btn.disabled = false;
+}
+
+function renderAiAttTable() {
+  const box = byId('aiAttResult');
+  if (!box) return;
+  if (!aiAttRows.length) { box.innerHTML = ''; return; }
+  const opts = ['<option value="">— មិនទាន់ជ្រើស —</option>']
+    .concat(activeEmployeesList().map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(employeeLabel(e))}</option>`)).join('');
+  const rows = aiAttRows.map((r, i) => {
+    const exists = r.empId && aiAttHasExisting(r.date, r.empId);
+    const sel = opts.replace(`value="${escapeHtml(r.empId)}"`, `value="${escapeHtml(r.empId)}" selected`);
+    const t = f => `<input type="time" value="${r[f]}" onchange="aiAttSet(${i},'${f}',this.value)" style="width:105px;">`;
+    return `<tr style="${!r.empId ? 'background:rgba(239,68,68,.08);' : ''}">
+      <td><input type="checkbox" ${r.include ? 'checked' : ''} onchange="aiAttSet(${i},'include',this.checked)"></td>
+      <td><input type="date" value="${r.date}" onchange="aiAttSet(${i},'date',this.value)"></td>
+      <td style="font-size:.72rem;color:var(--text-muted);">${escapeHtml(r.rawId)}${r.rawId && r.rawName ? ' · ' : ''}${escapeHtml(r.rawName)}</td>
+      <td><select onchange="aiAttSet(${i},'empId',this.value)" style="min-width:170px;">${sel}</select>${!r.empId ? ' <span class="badge inactive">រកមិនឃើញ</span>' : ''}${exists ? ' <span class="badge pending" title="មានទិន្នន័យវត្តមានរួចហើយ">មានរួច</span>' : ''}</td>
+      <td>${t('checkin')}</td><td>${t('breakOut')}</td><td>${t('breakIn')}</td><td>${t('checkout')}</td>
+      <td><a href="#" style="color:var(--danger);text-decoration:none;" onclick="aiAttRemove(${i});return false;">✕</a></td>
+    </tr>`;
+  }).join('');
+  const sel = aiAttRows.filter(r => r.include).length;
+  box.innerHTML = `
+    <div class="table-wrap" style="margin-top:12px;">
+      <table><thead><tr><th></th><th>ថ្ងៃ</th><th>ដែល AI អាន</th><th>បុគ្គលិក</th><th>ចូល</th><th>ចេញសម្រាក</th><th>ចូលវិញ</th><th>ចេញ</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;">
+      <label style="font-size:.8rem;display:inline-flex;gap:6px;align-items:center;"><input type="checkbox" id="aiAttOverwrite"> សរសេរជាន់លើទិន្នន័យដែលមានរួច</label>
+      <button onclick="aiAttApply()">✅ បញ្ចូលក្នុងវត្តមាន (${sel})</button>
+      <button class="secondary" type="button" onclick="aiAttClear()">🗑 សម្អាត</button>
+    </div>`;
+}
+
+function aiAttSet(i, field, value) {
+  const r = aiAttRows[i]; if (!r) return;
+  r[field] = value;
+  if (field === 'empId' && value && (r.checkin || r.checkout)) r.include = true;
+  renderAiAttTable();
+}
+function aiAttRemove(i) { aiAttRows.splice(i, 1); renderAiAttTable(); }
+function aiAttClear() { aiAttRows = []; aiAttFiles = []; const f = byId('aiAttFile'); if (f) f.value = ''; aiAttPickFiles([]); const s = byId('aiAttStatus'); if (s) s.textContent = ''; renderAiAttTable(); }
+
+async function aiAttApply() {
+  const overwrite = !!(byId('aiAttOverwrite') && byId('aiAttOverwrite').checked);
+  const todo = aiAttRows.filter(r => r.include && r.empId && r.date && (r.checkin || r.checkout));
+  if (!todo.length) { customAlert('មិនមានជួរត្រូវបញ្ចូលទេ (ត្រូវជ្រើសបុគ្គលិក និងមានម៉ោង)'); return; }
+  let saved = 0, skipped = 0, locked = 0;
+  const lockedMonths = new Set(), applied = new Set();
+  for (const r of todo) {
+    if (typeof isMonthLocked === 'function' && isMonthLocked(r.date.slice(0, 7))) { locked++; lockedMonths.add(r.date.slice(0, 7)); continue; }
+    if (!overwrite && aiAttHasExisting(r.date, r.empId)) { skipped++; continue; }
+    const old = (attendance[r.date] && attendance[r.date][r.empId]) || null;
+    const rec = { status: 'present', checkin: r.checkin, checkout: r.checkout, breakOut: r.breakOut, breakIn: r.breakIn };
+    if (!attendance[r.date]) attendance[r.date] = {};
+    attendance[r.date][r.empId] = rec;
+    await upsertAttendanceRecord(r.date, r.empId, rec);
+    try { logAudit('attendance_edit', { entity: 'attendance', ref: r.date, month: r.date.slice(0, 7), employeeId: r.empId, old: { field: 'ai_extract', value: old ? `${old.status}|${old.checkin}|${old.checkout}` : '' }, new: { field: 'ai_extract', value: `present|${rec.checkin}|${rec.checkout}` } }); } catch (e) { /* ignore */ }
+    applied.add(r);
+    saved++;
+  }
+  if (typeof renderAttendanceTab === 'function') renderAttendanceTab();
+  aiAttRows = aiAttRows.filter(r => !applied.has(r));
+  renderAiAttTable();
+  customAlert(`បញ្ចូលវត្តមានរួច ${saved} ជួរ` + (skipped ? `\nរំលង ${skipped} ជួរ (មានទិន្នន័យរួច — ធីក "សរសេរជាន់លើ" បើចង់ជំនួស)` : '') + (locked ? `\nរំលង ${locked} ជួរ (ខែត្រូវបានបិទ: ${[...lockedMonths].join(', ')})` : ''));
 }
 
 // ------------------------------------------------------ ID card AI scan ----
@@ -264,7 +329,7 @@ function fileToBase64(file) {
 }
 
 function triggerAiIdScanPicker() {
-  if (!aiApiKey()) { customAlert('សូមភ្ជាប់ Google Gemini API Key ជាមុនសិន (Tab "AI ជំនួយការ")'); return; }
+  if (!aiApiKey()) { customAlert('សូមភ្ជាប់ Google Gemini API Key ជាមុនសិន (Tab "AI ស្រង់វត្តមានការងារ")'); return; }
   byId('aiIdScanInput').click();
 }
 
@@ -320,28 +385,21 @@ async function handleAiIdScanFile(file) {
 // -------------------------------------------------------------- tab hook --
 function renderAITab() {
   renderAiKeyStatus();
-  const monthEl = byId('aiChatMonth');
-  if (monthEl && !monthEl.value) monthEl.value = todayStr().slice(0, 7);
-  renderAiChat();
+  const d = byId('aiAttDate');
+  if (d && !d.value) d.value = todayStr();
+  renderAiAttTable();
 }
 
 function initAI() {
   if (!byId('aiTab')) return; // AI tab not present in this HTML build
   renderAiKeyStatus();
   byId('aiSaveKeyBtn').addEventListener('click', saveAiApiKeyFromForm);
-  byId('aiChatSendBtn').addEventListener('click', sendAiChat);
-  byId('aiChatInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAiChat(); }
-  });
-  byId('aiChatClearBtn').addEventListener('click', clearAiChat);
-  byId('aiInsightBtn').addEventListener('click', generateAiInsights);
-  const chatMonth = byId('aiChatMonth');
-  if (chatMonth) chatMonth.value = todayStr().slice(0, 7);
+  const d = byId('aiAttDate'); if (d) d.value = todayStr();
+  const f = byId('aiAttFile'); if (f) f.addEventListener('change', e => aiAttPickFiles(e.target.files));
+  const b = byId('aiAttExtractBtn'); if (b) b.addEventListener('click', aiAttExtract);
 
   const scanBtn = byId('aiScanBtnModal');
   if (scanBtn) scanBtn.addEventListener('click', triggerAiIdScanPicker);
   const scanInput = byId('aiIdScanInput');
   if (scanInput) scanInput.addEventListener('change', e => handleAiIdScanFile(e.target.files[0]));
-
-  renderAiChat();
 }
