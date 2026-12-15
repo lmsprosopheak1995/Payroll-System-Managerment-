@@ -273,6 +273,7 @@ async function aiAttExtract() {
     '- ថ្ងៃទី៖ ប្រើទម្រង់ YYYY-MM-DD; បើឯកសារគ្មានថ្ងៃទេ ដាក់ទទេ។ ឆ្នាំ/ខែ ដែលមិនបានសរសេរ សន្មតថា ' + defDate.slice(0, 7) + '។\n' +
     '- លេខខ្មែរ (០-៩) ត្រូវបម្លែងជាលេខអារ៉ាប់។\n' +
     '- មួយជួរក្នុងឯកសារ = មួយ record។ រំលងជួរក្បាលតារាង ជួរសរុប និងជួរទទេ។\n' +
+    '- បើជាតារាងវត្តមានប្រចាំខែ (ជួរ=បុគ្គលិក ជួរឈរ=ថ្ងៃ 1–31, ក្បាលតារាងមាន "Attendance Record MM-YYYY") ៖ បង្កើត record មួយសម្រាប់ក្រឡាថ្ងៃនីមួយៗដែលមានម៉ោងសរសេរ (ថ្ងៃ = ឆ្នាំ-ខែ ពីក្បាលតារាង + លេខជួរឈរ; អត្តលេខ = ជួរ Code); រំលងក្រឡាទទេ និងជួរឈរពណ៌ប្រផេះ (ថ្ងៃអាទិត្យ/បុណ្យ)។\n' +
     'បញ្ជីបុគ្គលិកក្នុងប្រព័ន្ធ (អត្តលេខ | ឈ្មោះ) ជាជំនួយសម្រាប់ផ្គូផ្គងឈ្មោះ៖\n' + roster;
 
   try {
@@ -306,6 +307,7 @@ async function aiAttExtract() {
         date, empId, rawId: String(r.employeeId || ''), rawName: String(r.name || ''),
         checkin: aiNormTime(r.checkin), breakOut: aiNormTime(r.breakOut), breakIn: aiNormTime(r.breakIn), checkout: aiNormTime(r.checkout),
       };
+      row.status = 'present';
       row.include = !!empId && !!(row.checkin || row.checkout);
       return row;
     }).filter(r => r.rawId || r.rawName || r.checkin || r.checkout);
@@ -331,12 +333,14 @@ function renderAiAttTable() {
   const rows = aiAttRows.map((r, i) => {
     const exists = r.empId && aiAttHasExisting(r.date, r.empId);
     const sel = opts.replace(`value="${escapeHtml(r.empId)}"`, `value="${escapeHtml(r.empId)}" selected`);
-    const t = f => `<input type="time" value="${r[f]}" onchange="aiAttSet(${i},'${f}',this.value)" style="width:105px;">`;
+    const abs = r.status === 'absent';
+    const t = f => `<input type="time" value="${r[f]}" ${abs ? 'disabled' : ''} onchange="aiAttSet(${i},'${f}',this.value)" style="width:105px;">`;
     return `<tr style="${!r.empId ? 'background:rgba(239,68,68,.08);' : ''}">
       <td><input type="checkbox" ${r.include ? 'checked' : ''} onchange="aiAttSet(${i},'include',this.checked)"></td>
       <td><input type="date" value="${r.date}" onchange="aiAttSet(${i},'date',this.value)"></td>
       <td style="font-size:.72rem;color:var(--text-muted);">${escapeHtml(r.rawId)}${r.rawId && r.rawName ? ' · ' : ''}${escapeHtml(r.rawName)}</td>
       <td><select onchange="aiAttSet(${i},'empId',this.value)" style="min-width:170px;">${sel}</select>${!r.empId ? ' <span class="badge inactive">រកមិនឃើញ</span>' : ''}${exists ? ' <span class="badge pending" title="មានទិន្នន័យវត្តមានរួចហើយ">មានរួច</span>' : ''}</td>
+      <td><select onchange="aiAttSet(${i},'status',this.value)"><option value="present" ${abs ? '' : 'selected'}>មកធ្វើការ</option><option value="absent" ${abs ? 'selected' : ''}>អវត្តមាន</option></select></td>
       <td>${t('checkin')}</td><td>${t('breakOut')}</td><td>${t('breakIn')}</td><td>${t('checkout')}</td>
       <td><a href="#" style="color:var(--danger);text-decoration:none;" onclick="aiAttRemove(${i});return false;">✕</a></td>
     </tr>`;
@@ -344,7 +348,7 @@ function renderAiAttTable() {
   const sel = aiAttRows.filter(r => r.include).length;
   box.innerHTML = `
     <div class="table-wrap" style="margin-top:12px;">
-      <table><thead><tr><th></th><th>ថ្ងៃ</th><th>ដែល AI អាន</th><th>បុគ្គលិក</th><th>ចូល</th><th>ចេញសម្រាក</th><th>ចូលវិញ</th><th>ចេញ</th><th></th></tr></thead>
+      <table><thead><tr><th></th><th>ថ្ងៃ</th><th>ដែល AI អាន</th><th>បុគ្គលិក</th><th>ស្ថានភាព</th><th>ចូល</th><th>ចេញសម្រាក</th><th>ចូលវិញ</th><th>ចេញ</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;">
@@ -357,7 +361,8 @@ function renderAiAttTable() {
 function aiAttSet(i, field, value) {
   const r = aiAttRows[i]; if (!r) return;
   r[field] = value;
-  if (field === 'empId' && value && (r.checkin || r.checkout)) r.include = true;
+  if (field === 'empId' && value && (r.status === 'absent' || r.checkin || r.checkout)) r.include = true;
+  if (field === 'status' && value === 'absent') { r.checkin = r.breakOut = r.breakIn = r.checkout = ''; }
   renderAiAttTable();
 }
 function aiAttRemove(i) { aiAttRows.splice(i, 1); renderAiAttTable(); }
@@ -365,7 +370,7 @@ function aiAttClear() { aiAttRows = []; aiAttFiles = []; const f = byId('aiAttFi
 
 async function aiAttApply() {
   const overwrite = !!(byId('aiAttOverwrite') && byId('aiAttOverwrite').checked);
-  const todo = aiAttRows.filter(r => r.include && r.empId && r.date && (r.checkin || r.checkout));
+  const todo = aiAttRows.filter(r => r.include && r.empId && r.date && (r.status === 'absent' || r.checkin || r.checkout));
   if (!todo.length) { customAlert('មិនមានជួរត្រូវបញ្ចូលទេ (ត្រូវជ្រើសបុគ្គលិក និងមានម៉ោង)'); return; }
   let saved = 0, skipped = 0, locked = 0;
   const lockedMonths = new Set(), applied = new Set();
@@ -373,11 +378,11 @@ async function aiAttApply() {
     if (typeof isMonthLocked === 'function' && isMonthLocked(r.date.slice(0, 7))) { locked++; lockedMonths.add(r.date.slice(0, 7)); continue; }
     if (!overwrite && aiAttHasExisting(r.date, r.empId)) { skipped++; continue; }
     const old = (attendance[r.date] && attendance[r.date][r.empId]) || null;
-    const rec = { status: 'present', checkin: r.checkin, checkout: r.checkout, breakOut: r.breakOut, breakIn: r.breakIn };
+    const rec = r.status === 'absent' ? { status: 'absent', checkin: '', checkout: '', breakOut: '', breakIn: '' } : { status: 'present', checkin: r.checkin, checkout: r.checkout, breakOut: r.breakOut, breakIn: r.breakIn };
     if (!attendance[r.date]) attendance[r.date] = {};
     attendance[r.date][r.empId] = rec;
     await upsertAttendanceRecord(r.date, r.empId, rec);
-    try { logAudit('attendance_edit', { entity: 'attendance', ref: r.date, month: r.date.slice(0, 7), employeeId: r.empId, old: { field: 'ai_extract', value: old ? `${old.status}|${old.checkin}|${old.checkout}` : '' }, new: { field: 'ai_extract', value: `present|${rec.checkin}|${rec.checkout}` } }); } catch (e) { /* ignore */ }
+    try { logAudit('attendance_edit', { entity: 'attendance', ref: r.date, month: r.date.slice(0, 7), employeeId: r.empId, old: { field: 'ai_extract', value: old ? `${old.status}|${old.checkin}|${old.checkout}` : '' }, new: { field: 'ai_extract', value: `${rec.status}|${rec.checkin}|${rec.checkout}` } }); } catch (e) { /* ignore */ }
     applied.add(r);
     saved++;
   }
@@ -387,18 +392,89 @@ async function aiAttApply() {
   customAlert(`បញ្ចូលវត្តមានរួច ${saved} ជួរ` + (skipped ? `\nរំលង ${skipped} ជួរ (មានទិន្នន័យរួច — ធីក "សរសេរជាន់លើ" បើចង់ជំនួស)` : '') + (locked ? `\nរំលង ${locked} ជួរ (ខែត្រូវបានបិទ: ${[...lockedMonths].join(', ')})` : ''));
 }
 
-// ------------------------------------------------ Template CSV (download / upload) ----
-const AI_TPL_HEAD = ['ថ្ងៃ (YYYY-MM-DD)', 'អត្តលេខ', 'ឈ្មោះ', 'ម៉ោងចូល', 'ម៉ោងចេញសម្រាក', 'ម៉ោងចូលវិញ', 'ម៉ោងចេញ'];
+// ------------------------------------- Template តារាងវត្តមានប្រចាំខែ (Excel) ----
+// ទម្រង់ដូចតារាងក្រដាស៖ ជួរ=បុគ្គលិក, ជួរឈរ=ថ្ងៃ 1–31។ ក្នុងក្រឡាសរសេរ៖
+//   07:58-17:05  ឬ  07:58-12:00-13:00-17:05  (ចូល-ចេញសម្រាក-ចូលវិញ-ចេញ)   ·   A = អវត្តមាន
+function aiXmlEsc(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function aiXmlUnesc(t) { return String(t).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&'); }
+function aiColName(i) { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; }
+
+const AI_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c >>> 0; } return t; })();
+function aiCrc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = AI_CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+
+function aiZipStore(files) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  let off = 0;
+  files.forEach(f => {
+    const name = enc.encode(f.name), data = typeof f.data === 'string' ? enc.encode(f.data) : f.data, crc = aiCrc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint16(12, 33, true); lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint16(14, 33, true); ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    off += 30 + name.length + data.length;
+  });
+  const cdSize = central.reduce((n, p) => n + p.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+  const all = [...parts, ...central, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0)); let o = 0;
+  all.forEach(p => { out.set(p, o); o += p.length; });
+  return out;
+}
+
+// cells: 2D array of [value, styleIdx]; styles 0 default,1 header,2 body(text),3 body shaded,4 title,5 bold-left
+function aiBuildGridXlsx(sheetName, cells, widths, merges, freezeRow, freezeCol) {
+  const sheetRows = cells.map((row, ri) => `<row r="${ri + 1}"${ri === 3 ? ' ht="30" customHeight="1"' : ''}>${row.map((c, ci) => {
+    const ref = aiColName(ci) + (ri + 1), v = c[0], st = c[1];
+    if (v === '' || v == null) return `<c r="${ref}" s="${st}"/>`;
+    if (typeof v === 'number') return `<c r="${ref}" s="${st}"><v>${v}</v></c>`;
+    return `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${aiXmlEsc(v)}</t></is></c>`;
+  }).join('')}</row>`).join('');
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="${freezeCol}" ySplit="${freezeRow}" topLeftCell="${aiColName(freezeCol)}${freezeRow + 1}" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheetRows}</sheetData><mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup orientation="landscape"/></worksheet>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEEEEE"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF9CA3AF"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF555555"/></left><right style="thin"><color rgb="FF555555"/></right><top style="thin"><color rgb="FF555555"/></top><bottom style="thin"><color rgb="FF555555"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="49" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  return aiZipStore([
+    { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+    { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${aiXmlEsc(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+    { name: 'xl/styles.xml', data: styles },
+    { name: 'xl/worksheets/sheet1.xml', data: sheet },
+  ]);
+}
 
 function aiTplDownload() {
   const date = (byId('aiAttDate') && byId('aiAttDate').value) || todayStr();
-  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const lines = [AI_TPL_HEAD.map(q).join(',')];
-  activeEmployeesList().forEach(e => lines.push([date, e.username || '', e.name, '', '', '', ''].map(q).join(',')));
-  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const month = date.slice(0, 7), [yy, mm] = month.split('-').map(Number);
+  const nDays = new Date(yy, mm, 0).getDate();
+  const dept = (byId('aiTplDept') && byId('aiTplDept').value) || '';
+  const list = activeEmployeesList().filter(e => !dept || (e.dept || '') === dept)
+    .sort((a, b) => String(a.username || '').localeCompare(String(b.username || '')));
+  if (!list.length) { customAlert('គ្មានបុគ្គលិកក្នុងផ្នែកនេះទេ'); return; }
+  const dayStr = d => `${month}-${String(d).padStart(2, '0')}`;
+  const shaded = d => d > nDays || (typeof dayMultiplier === 'function' && dayMultiplier(dayStr(d)) > 1);
+  const head = ['ល.រ\nNo.', 'អត្តលេខ\nCode', 'ឈ្មោះ\nName', 'ភេទ\nSex', 'មុខងារ\nPosition', 'ថ្ងៃចូលធ្វើការ\nStartDate'];
+  const W = head.length + 31;
+  const blank = st => Array.from({ length: W }, () => ['', st]);
+  const r1 = blank(0); r1[0] = [`តារាងវត្តមានប្រចាំខែ  Attendance Record  ${String(mm).padStart(2, '0')}-${yy}`, 4];
+  const r2 = blank(0); r2[0] = [`Dept: ${dept || 'ទាំងអស់ (All)'}`, 5];
+  const r3 = blank(0); r3[0] = ['សរសេរក្នុងក្រឡាថ្ងៃ៖ ម៉ោងចូល-ម៉ោងចេញ ឧ. 07:58-17:05 ឬ ៤ ម៉ោង 07:58-12:00-13:00-17:05 · អវត្តមាន = A · ក្រឡាប្រផេះ = ថ្ងៃអាទិត្យ/បុណ្យ (ទុកទទេ)', 0];
+  const hdr = [...head.map(h => [h, 1])];
+  for (let d = 1; d <= 31; d++) hdr.push([d, 1]);
+  const body = list.map((e, i) => [
+    [i + 1, 2], [e.username || '', 2], [e.name, 2], [e.gender || e.sex || '', 2], [e.position || '', 2], [e.startDate || '', 2],
+    ...Array.from({ length: 31 }, (_, k) => ['', shaded(k + 1) ? 3 : 2]),
+  ]);
+  const bytes = aiBuildGridXlsx('Attendance ' + String(mm).padStart(2, '0') + '-' + yy, [r1, r2, r3, hdr, ...body], [6, 11, 24, 6, 16, 13, ...Array(31).fill(11)], [`A1:${aiColName(W - 1)}1`], 4, 3);
+  const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `attendance-template-${date}.csv`;
+  a.download = `attendance-${month}${dept ? '-' + dept : ''}.xlsx`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -418,32 +494,115 @@ function aiParseCsv(text) {
     else cur += c;
   }
   if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
-  return rows.filter(r => r.some(x => String(x).trim() !== ''));
+  return rows;
+}
+
+// អាន .xlsx (zip: STORE ឬ deflate) → grid (2D string array)
+async function aiReadXlsxGrid(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf), dec = new TextDecoder();
+  let e = u8.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('មិនមែនឯកសារ .xlsx ទេ');
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
+  const files = {};
+  for (let i = 0; i < n; i++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lho = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nl));
+    const ds = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+    files[name] = { method, data: u8.subarray(ds, ds + csize) };
+    p += 46 + nl + el + cl;
+  }
+  const text = async f => {
+    if (!f) return '';
+    if (f.method === 0) return dec.decode(f.data);
+    const ab = await new Response(new Blob([f.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+    return dec.decode(ab);
+  };
+  const sst = [];
+  const sx = await text(files['xl/sharedStrings.xml']);
+  (sx.match(/<si>[\s\S]*?<\/si>|<si\/>/g) || []).forEach(si => sst.push(aiXmlUnesc((si.match(/<t[^>]*>([\s\S]*?)<\/t>/g) || []).map(t => t.replace(/<[^>]+>/g, '')).join(''))));
+  const sheetName = Object.keys(files).filter(k => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]))[0];
+  if (!sheetName) throw new Error('រកមិនឃើញ Sheet ក្នុង Excel');
+  const xml = await text(files[sheetName]);
+  const grid = [];
+  const re = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g; let m;
+  while ((m = re.exec(xml))) {
+    const ref = (m[1].match(/\br="([A-Z]+)(\d+)"/) || []);
+    if (!ref[1]) continue;
+    const t = (m[1].match(/\bt="(\w+)"/) || [])[1];
+    const inner = m[2] || '';
+    let val = '';
+    if (t === 'inlineStr') val = aiXmlUnesc((inner.match(/<t[^>]*>([\s\S]*?)<\/t>/g) || []).map(x => x.replace(/<[^>]+>/g, '')).join(''));
+    else { const v = inner.match(/<v>([\s\S]*?)<\/v>/); if (v) val = t === 's' ? (sst[+v[1]] || '') : aiXmlUnesc(v[1]); }
+    let col = 0; for (const ch of ref[1]) col = col * 26 + (ch.charCodeAt(0) - 64);
+    const r = +ref[2] - 1; (grid[r] = grid[r] || [])[col - 1] = val;
+  }
+  for (let i = 0; i < grid.length; i++) grid[i] = grid[i] || [];
+  return grid;
+}
+
+// ក្រឡាថ្ងៃ → { status, checkin, breakOut, breakIn, checkout } ឬ null បើអានមិនបាន
+function aiParseDayCell(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return undefined;
+  if (/^(a|abs|absent|x|អវត្តមាន|ខ្វះ)$/i.test(s)) return { status: 'absent', checkin: '', breakOut: '', breakIn: '', checkout: '' };
+  let times = [];
+  if (/^0?\.\d+$/.test(s)) { const mins = Math.round(parseFloat(s) * 1440); times = [String(Math.floor(mins / 60) % 24).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0')]; }
+  else times = (s.match(/\d{1,2}\s*[:.hH]\s*\d{2}/g) || []).map(aiNormTime).filter(Boolean);
+  if (!times.length) return null;
+  const o = { status: 'present', checkin: times[0], breakOut: '', breakIn: '', checkout: '' };
+  if (times.length === 2) o.checkout = times[1];
+  else if (times.length === 3) { o.breakOut = times[1]; o.checkout = times[2]; }
+  else if (times.length >= 4) { o.breakOut = times[1]; o.breakIn = times[2]; o.checkout = times[times.length - 1]; }
+  return o;
+}
+
+function aiGridToRows(grid, defDate) {
+  let hi = -1, dayCols = {};
+  for (let r = 0; r < grid.length && hi < 0; r++) {
+    const map = {}; let c = 0;
+    (grid[r] || []).forEach((v, ci) => { const t = String(v == null ? '' : v).trim(); if (/^\d{1,2}$/.test(t) && +t >= 1 && +t <= 31 && !(t in map)) { map[t] = ci; c++; } });
+    if (c >= 28) { hi = r; dayCols = map; }
+  }
+  if (hi < 0) throw new Error('រកមិនឃើញជួរក្បាលតារាងថ្ងៃ 1–31 ទេ — សូមប្រើ Template ដែលទាញយកពីប្រព័ន្ធ');
+  let year = +defDate.slice(0, 4), month = +defDate.slice(5, 7);
+  for (let r = 0; r < hi; r++) for (const v of (grid[r] || [])) { const m = String(v || '').match(/(\d{1,2})\s*[-\/]\s*(20\d{2})/); if (m && +m[1] >= 1 && +m[1] <= 12) { month = +m[1]; year = +m[2]; } }
+  const hdr = (grid[hi] || []).map(v => String(v || '').toLowerCase());
+  let codeCol = hdr.findIndex(h => /code|អត្តលេខ/.test(h)); if (codeCol < 0) codeCol = 1;
+  let nameCol = hdr.findIndex(h => /name|ឈ្មោះ/.test(h)); if (nameCol < 0) nameCol = 2;
+  const out = []; let unreadable = 0;
+  for (let r = hi + 1; r < grid.length; r++) {
+    const row = grid[r] || [];
+    const rawId = String(row[codeCol] || '').trim(), rawName = String(row[nameCol] || '').trim();
+    if (!rawId && !rawName) continue;
+    const empId = aiMatchEmployee(rawId, rawName);
+    for (let d = 1; d <= 31; d++) {
+      const col = dayCols[String(d)]; if (col == null) continue;
+      if (new Date(year, month - 1, d).getMonth() !== month - 1) continue;
+      const cell = aiParseDayCell(row[col]);
+      if (cell === undefined) continue;
+      if (cell === null) { unreadable++; continue; }
+      out.push({ date: `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`, empId, rawId, rawName, ...cell, include: !!empId });
+    }
+  }
+  return { rows: out, unreadable, month: `${year}-${String(month).padStart(2, '0')}` };
 }
 
 async function aiTplUpload(file) {
   if (!file) return;
   const status = byId('aiAttStatus');
+  const say = (t, c) => { if (status) { status.textContent = t; status.style.color = c || 'var(--text-muted)'; } };
   try {
-    const rows = aiParseCsv(await file.text());
-    if (rows.length < 2) throw new Error('ឯកសារគ្មានទិន្នន័យ');
+    say('⏳ កំពុងអាន Template…');
     const defDate = (byId('aiAttDate') && byId('aiAttDate').value) || todayStr();
-    const year = defDate.slice(0, 4);
-    aiAttRows = rows.slice(1).map(c => {
-      const row = {
-        date: aiNormDate(c[0], year) || defDate,
-        rawId: String(c[1] || '').trim(), rawName: String(c[2] || '').trim(),
-        checkin: aiNormTime(c[3]), breakOut: aiNormTime(c[4]), breakIn: aiNormTime(c[5]), checkout: aiNormTime(c[6]),
-      };
-      row.empId = aiMatchEmployee(row.rawId, row.rawName);
-      row.include = !!row.empId && !!(row.checkin || row.checkout);
-      return row;
-    }).filter(r => r.checkin || r.checkout);
-    if (!aiAttRows.length) { if (status) { status.textContent = '✕ គ្មានជួរណាមានម៉ោងទេ — សូមបំពេញម៉ោងក្នុង Template'; status.style.color = 'var(--danger)'; } }
-    else if (status) { status.textContent = `✓ អាន Template បាន ${aiAttRows.length} ជួរ — សូមពិនិត្យមុនបញ្ចូល`; status.style.color = 'var(--success)'; }
+    const grid = /\.xlsx$/i.test(file.name) ? await aiReadXlsxGrid(await file.arrayBuffer()) : aiParseCsv(await file.text());
+    const res = aiGridToRows(grid, defDate);
+    aiAttRows = res.rows;
+    if (!aiAttRows.length) say('✕ គ្មានក្រឡាណាមានម៉ោង ឬ A ទេ — សូមបំពេញក្នុង Template', 'var(--danger)');
+    else say(`✓ អានបាន ${aiAttRows.length} ក្រឡា (ខែ ${res.month})` + (res.unreadable ? ` · រំលង ${res.unreadable} ក្រឡាអានមិនបាន` : '') + ' — សូមពិនិត្យមុនបញ្ចូល', 'var(--success)');
     renderAiAttTable();
   } catch (e) {
-    if (status) { status.textContent = '✕ អាន Template មិនបាន៖ ' + e.message; status.style.color = 'var(--danger)'; }
+    console.error(e);
+    say('✕ អាន Template មិនបាន៖ ' + e.message, 'var(--danger)');
   } finally { byId('aiTplFile').value = ''; }
 }
 
@@ -517,6 +676,12 @@ function renderAITab() {
   const d = byId('aiAttDate');
   if (d && !d.value) d.value = todayStr();
   const m = byId('aiScanMonth'); if (m && !m.value) m.value = todayStr().slice(0, 7);
+  const ds = byId('aiTplDept');
+  if (ds) {
+    const cur = ds.value, depts = [...new Set(activeEmployeesList().map(e => e.dept || '').filter(Boolean))].sort();
+    ds.innerHTML = '<option value="">ផ្នែកទាំងអស់</option>' + depts.map(x => `<option value="${escapeHtml(x)}">${escapeHtml(x)}</option>`).join('');
+    ds.value = depts.includes(cur) ? cur : '';
+  }
   aiScanLoad();
   renderAiAttTable();
 }
