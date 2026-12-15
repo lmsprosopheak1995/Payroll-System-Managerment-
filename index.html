@@ -741,11 +741,19 @@
         ថតរូប ឬ upload តារាងវត្តមាន (ម៉ាស៊ីនស្កេនមេដៃ, ក្រដាសចុះឈ្មោះ, PDF) → AI ស្រង់ម៉ោងចូល/ចេញ/សម្រាក → ពិនិត្យនិងកែ → បញ្ចូលក្នុងតារាងវត្តមាន។
         AI អាចអានខុស សូមពិនិត្យមុនបញ្ចូលជានិច្ច។
       </p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
-        <label style="font-size:0.8rem;color:var(--text-muted);">ថ្ងៃលំនាំដើម (បើឯកសារគ្មានថ្ងៃ)៖</label>
-        <input type="date" id="aiAttDate">
-        <input type="file" id="aiAttFile" accept="image/*,application/pdf" multiple>
-        <button id="aiAttExtractBtn" disabled>✨ ស្រង់វត្តមាន</button>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <label for="aiAttDate" style="font-size:0.74rem;color:var(--text-muted);">📅 ថ្ងៃលំនាំដើម (បើឯកសារគ្មានថ្ងៃ)</label>
+          <input type="date" id="aiAttDate" style="min-width:170px;">
+        </div>
+        <div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:4px;">
+          <span style="font-size:0.74rem;color:var(--text-muted);">🖼 រូបថត / PDF តារាងវត្តមាន</span>
+          <label id="aiAttDrop" for="aiAttFile" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:11px 14px;border:2px dashed var(--border);border-radius:10px;cursor:pointer;font-size:0.82rem;font-weight:600;color:var(--text-muted);background:var(--grad-soft);">
+            📁 ចុចជ្រើសឯកសារ ឬអូសមកដាក់ទីនេះ
+          </label>
+          <input type="file" id="aiAttFile" accept="image/*,application/pdf" multiple style="display:none;">
+        </div>
+        <button id="aiAttExtractBtn" disabled style="height:42px;">✨ ស្រង់វត្តមាន</button>
       </div>
       <div id="aiAttFileInfo" class="scan-hint" style="margin:0 0 6px;"></div>
       <div id="aiAttStatus" style="font-size:0.82rem;"></div>

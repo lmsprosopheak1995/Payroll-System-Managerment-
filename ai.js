@@ -180,6 +180,8 @@ function aiAttPickFiles(fileList) {
   aiAttFiles = Array.from(fileList || []);
   const el = byId('aiAttFileInfo');
   if (el) el.textContent = aiAttFiles.length ? `បានជ្រើស ${aiAttFiles.length} ឯកសារ៖ ` + aiAttFiles.map(f => f.name).join(', ') : '';
+  const drop = byId('aiAttDrop');
+  if (drop) drop.textContent = aiAttFiles.length ? `✅ ${aiAttFiles.length} ឯកសារ — ចុចដើម្បីប្តូរ` : '📁 ចុចជ្រើសឯកសារ ឬអូសមកដាក់ទីនេះ';
 }
 
 async function aiAttExtract() {
@@ -397,6 +399,12 @@ function initAI() {
   const d = byId('aiAttDate'); if (d) d.value = todayStr();
   const f = byId('aiAttFile'); if (f) f.addEventListener('change', e => aiAttPickFiles(e.target.files));
   const b = byId('aiAttExtractBtn'); if (b) b.addEventListener('click', aiAttExtract);
+  const drop = byId('aiAttDrop');
+  if (drop) {
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.style.borderColor = 'var(--primary, #0d9488)'; }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.style.borderColor = ''; }));
+    drop.addEventListener('drop', e => aiAttPickFiles(e.dataTransfer.files));
+  }
 
   const scanBtn = byId('aiScanBtnModal');
   if (scanBtn) scanBtn.addEventListener('click', triggerAiIdScanPicker);
