@@ -667,7 +667,7 @@ async function handleAiIdScanFile(file) {
           role: 'user',
           parts: [
             { inline_data: { mime_type: mediaType, data: b64 } },
-            { text: 'នេះជារូបអត្តសញ្ញាណប័ណ្ណខ្មែរ (ID card)។ សូមស្រង់ចេញព័ត៌មាន ហើយឆ្លើយតបជា JSON ប៉ុណ្ណោះ (គ្មានអត្ថបទផ្សេងទៀត គ្មាន markdown fence) ក្នុងទម្រង់៖ {"name":"ឈ្មោះពេញ","idNumber":"លេខអត្តសញ្ញាណប័ណ្ណ","dob":"YYYY-MM-DD ឬទទេប្រសិនអានមិនច្បាស់"}។ បើអានវាល័យណាមួយមិនច្បាស់ សូមដាក់ទទេ។' },
+            { text: 'នេះជារូបអត្តសញ្ញាណប័ណ្ណខ្មែរ (ID card)។ សូមស្រង់ចេញព័ត៌មាន ហើយឆ្លើយតបជា JSON ប៉ុណ្ណោះ (គ្មានអត្ថបទផ្សេងទៀត គ្មាន markdown fence) ក្នុងទម្រង់៖ {"name":"ឈ្មោះពេញ","idNumber":"លេខអត្តសញ្ញាណប័ណ្ណ","dob":"YYYY-MM-DD ឬទទេប្រសិនអានមិនច្បាស់","gender":"M (ប្រុស) ឬ F (ស្រី) ឬទទេ"}។ បើអានវាល័យណាមួយមិនច្បាស់ សូមដាក់ទទេ។' },
           ],
         }],
         generationConfig: { maxOutputTokens: 500 },
@@ -686,7 +686,9 @@ async function handleAiIdScanFile(file) {
 
     if (parsed.name) byId('empName').value = parsed.name;
     if (parsed.idNumber) byId('empIdCard').value = parsed.idNumber;
-    if (statusEl) { statusEl.textContent = '✓ បំពេញឈ្មោះ និងលេខអត្តសញ្ញាណប័ណ្ណដោយស្វ័យប្រវត្តិ — សូមពិនិត្យភាពត្រឹមត្រូវម្តងទៀត' + (parsed.dob ? ` (ថ្ងៃខែឆ្នាំកំណើត: ${parsed.dob})` : ''); statusEl.style.color = 'var(--success)'; }
+    const g = String(parsed.gender || '').trim().toUpperCase().charAt(0);
+    const gEl = byId('empGender'); if (gEl && (g === 'M' || g === 'F')) gEl.value = g;
+    if (statusEl) { statusEl.textContent = '✓ បំពេញឈ្មោះ លេខអត្តសញ្ញាណប័ណ្ណ និងភេទដោយស្វ័យប្រវត្តិ — សូមពិនិត្យភាពត្រឹមត្រូវម្តងទៀត' + (parsed.dob ? ` (ថ្ងៃខែឆ្នាំកំណើត: ${parsed.dob})` : ''); statusEl.style.color = 'var(--success)'; }
   } catch (e) {
     console.error('ID scan failed', e);
     if (statusEl) { statusEl.textContent = '✕ ស្កេនមិនជោគជ័យ៖ ' + e.message; statusEl.style.color = 'var(--danger)'; }
