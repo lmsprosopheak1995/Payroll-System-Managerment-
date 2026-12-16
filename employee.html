@@ -1604,10 +1604,11 @@ async function handleEmpScan(decodedText) {
   stopEmpScanner();
   const rec = await getTodayRecord();
   let step = '', time = false;
-  if (!rec || !rec.checkin) { step = 'checkin'; time = await clockIn(); }
-  else if (!rec.break_out) { step = 'break_out'; time = await clockBreakOut(); }
-  else if (!rec.break_in) { step = 'break_in'; time = await clockBreakIn(); }
-  else if (!rec.checkout) { step = 'checkout'; time = await clockOut(); }
+  const decided = decideScanStep(rec);
+  if (decided === 'checkin') { step = 'checkin'; time = await clockIn(); }
+  else if (decided === 'break_out') { step = 'break_out'; time = await clockBreakOut(); }
+  else if (decided === 'break_in') { step = 'break_in'; time = await clockBreakIn(); }
+  else if (decided === 'checkout') { step = 'checkout'; time = await clockOut(); }
   else { step = 'done'; resultEl.textContent = 'ℹ អ្នកបានកត់ត្រាគ្រប់ជំហានរួចសម្រាប់ថ្ងៃនេះ'; showScanVerifyPopup('done', ''); }
   if (step !== 'done') {
     if (time) { resultEl.textContent = ''; showScanVerifyPopup(step, time); }
@@ -1722,6 +1723,26 @@ async function getTodayRecord() {
   return data;
 }
 
+// ---- កំណត់ជំហានស្កេនតាមម៉ោងពិត + វេន (មិនមែនតាមលំដាប់ប្រអប់ទទេតែម្យ៉ាង) ----
+// ដោះស្រាយ៖ បុគ្គលិកថ្មី/អ្នកភ្លេចស្កេនព្រឹក ស្កេនពេលថ្ងៃ មិនឲ្យចូលប្រអប់ "ចេញបាយ" ខុស
+function decideScanStep(rec) {
+  if (!rec || !rec.checkin) return 'checkin';
+  if (rec.checkout) return 'done';
+  const sh = getEmpShift();
+  const d = (window.srvNow ? srvNow() : new Date());
+  const now = d.getHours() * 60 + d.getMinutes();
+  const ci = timeToMinutes(rec.checkin);
+  const nearEnd = now >= sh.end - SHIFT.outGraceMinutes;
+  if (!rec.break_out && !rec.break_in) {
+    if (ci !== null && ci >= sh.breakIn) return 'checkout';   // ចូលមកពេលរសៀល (រំលងព្រឹក) → ស្កេនបន្ទាប់ = ចេញ
+    if (nearEnd) return 'checkout';                            // ជិត/ក្រោយម៉ោងចេញ
+    if (now >= sh.breakIn) return 'break_in';                  // ភ្លេចស្កេនចេញបាយ → ស្កេនពេលរសៀល = ចូលវិញ
+    return 'break_out';
+  }
+  if (rec.break_out && !rec.break_in) return nearEnd ? 'checkout' : 'break_in';
+  return 'checkout';                                           // មាន break_in (ឬគ្រប់ហើយ) → ចេញ
+}
+
 async function renderClockBox() {
   const box = document.getElementById('clockBox');
   box.innerHTML = '<div class="status-line">កំពុងផ្ទុក...</div>';
@@ -1729,35 +1750,36 @@ async function renderClockBox() {
   scanCheckedOutDate = (rec && rec.checkout) ? todayStr() : '';
   applyScanLockUI();
   const time = nowTimeStr();
+  const nextStep = decideScanStep(rec);
 
-  if (!rec || !rec.checkin) {
+  if (nextStep === 'checkin') {
     box.innerHTML = `
       <div class="time">${time}</div>
       <div class="status-line">អ្នកមិនទាន់កត់ត្រាម៉ោងចូលថ្ងៃនេះទេ</div>
       <div class="next-step">👉 ជំហានបន្ទាប់៖ <strong>ម៉ោងចូល</strong><br><small>សូមស្កេនកូដ QR កន្លែងធ្វើការនៅទំព័រដើម ដើម្បីកត់ត្រា</small></div>
     `;
-  } else if (!rec.break_out) {
+  } else if (nextStep === 'break_out') {
     box.innerHTML = `
       <div class="time">${time}</div>
       <div class="status-line">ចូលធ្វើការម៉ោង <strong>${rec.checkin}</strong></div>
       <div class="next-step">👉 ជំហានបន្ទាប់៖ <strong>ចេញបាយ</strong><br><small>សូមស្កេនកូដ QR កន្លែងធ្វើការនៅទំព័រដើម ដើម្បីកត់ត្រា</small></div>
     `;
-  } else if (!rec.break_in) {
+  } else if (nextStep === 'break_in') {
     box.innerHTML = `
       <div class="time">${time}</div>
-      <div class="status-line">ចូល ${rec.checkin} · ចេញបាយ <strong>${rec.break_out}</strong></div>
+      <div class="status-line">ចូល ${rec.checkin}${rec.break_out ? ' · ចេញបាយ <strong>' + rec.break_out + '</strong>' : ''}</div>
       <div class="next-step">👉 ជំហានបន្ទាប់៖ <strong>ចូលវិញ (ក្រោយបាយ)</strong><br><small>សូមស្កេនកូដ QR កន្លែងធ្វើការនៅទំព័រដើម ដើម្បីកត់ត្រា</small></div>
     `;
-  } else if (!rec.checkout) {
+  } else if (nextStep === 'checkout') {
     box.innerHTML = `
       <div class="time">${time}</div>
-      <div class="status-line">ចូល ${rec.checkin} · ចេញបាយ ${rec.break_out} · ចូលវិញ <strong>${rec.break_in}</strong></div>
+      <div class="status-line">ចូល ${rec.checkin}${rec.break_out ? ' · ចេញបាយ ' + rec.break_out : ''}${rec.break_in ? ' · ចូលវិញ <strong>' + rec.break_in + '</strong>' : ''}</div>
       <div class="next-step">👉 ជំហានបន្ទាប់៖ <strong>ម៉ោងចេញ</strong><br><small>សូមស្កេនកូដ QR កន្លែងធ្វើការនៅទំព័រដើម ដើម្បីកត់ត្រា</small></div>
     `;
   } else {
     box.innerHTML = `
       <div class="done-msg">✓ ថ្ងៃនេះកត់ត្រារួចរាល់</div>
-      <div class="status-line" style="margin-top:6px;">ចូល ${rec.checkin} · ចេញបាយ ${rec.break_out} · ចូលវិញ ${rec.break_in} · ចេញ ${rec.checkout}</div>
+      <div class="status-line" style="margin-top:6px;">ចូល ${rec.checkin}${rec.break_out ? ' · ចេញបាយ ' + rec.break_out : ''}${rec.break_in ? ' · ចូលវិញ ' + rec.break_in : ''} · ចេញ ${rec.checkout}</div>
     `;
   }
 }

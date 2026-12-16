@@ -2853,6 +2853,25 @@ async function performScanDelete(empId, field) {
   upsertAttendanceRecord(date, empId, dayRec);
 }
 
+// កំណត់ជំហានស្កេនតាមម៉ោងពិត + វេន (មិនមែនតាមលំដាប់ប្រអប់ទទេតែម្យ៉ាង)
+function decideScanStepAdmin(rec, empId) {
+  if (!rec.checkin) return 'checkin';
+  if (rec.checkout) return 'done';
+  const sh = getEmpShift(empId);
+  const d = new Date();
+  const now = d.getHours() * 60 + d.getMinutes();
+  const ci = timeToMinutes(rec.checkin);
+  const nearEnd = now >= sh.end - SHIFT.outGraceMinutes;
+  if (!rec.breakOut && !rec.breakIn) {
+    if (ci !== null && ci >= sh.breakIn) return 'checkout';   // ចូលមកពេលរសៀល (រំលងព្រឹក)
+    if (nearEnd) return 'checkout';
+    if (now >= sh.breakIn) return 'break_in';                  // ភ្លេចស្កេនចេញបាយ
+    return 'break_out';
+  }
+  if (rec.breakOut && !rec.breakIn) return nearEnd ? 'checkout' : 'break_in';
+  return 'checkout';
+}
+
 function handleScanResult(decodedText) {
   let rawId = (decodedText || '').trim();
   // QR ថ្មីលើកាត = តំណ employee.html?u=<អត្តលេខ> → ដកយកអត្តលេខ (QR ចាស់ = id ត្រង់ៗ នៅតែប្រើបាន)
@@ -2878,17 +2897,18 @@ function handleScanResult(decodedText) {
   if (!attendance[date][empId]) attendance[date][empId] = { status: '', checkin: '', checkout: '', breakOut: '', breakIn: '' };
   const rec = attendance[date][empId];
 
-  if (!rec.checkin) {
+  const step = decideScanStepAdmin(rec, empId);
+  if (step === 'checkin') {
     rec.status = 'present';
     rec.checkin = time;
     setScanResult('success', `✓ ${emp.name} — កត់ត្រាម៉ោងចូល ${time}`);
-  } else if (!rec.breakOut) {
+  } else if (step === 'break_out') {
     rec.breakOut = time;
     setScanResult('success', `✓ ${emp.name} — កត់ត្រាចេញបាយ ${time}`);
-  } else if (!rec.breakIn) {
+  } else if (step === 'break_in') {
     rec.breakIn = time;
     setScanResult('success', `✓ ${emp.name} — កត់ត្រាចូលវិញ (ក្រោយបាយ) ${time}`);
-  } else if (!rec.checkout) {
+  } else if (step === 'checkout') {
     rec.checkout = time;
     setScanResult('success', `✓ ${emp.name} — កត់ត្រាម៉ោងចេញ ${time}`);
   } else {
