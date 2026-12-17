@@ -20,6 +20,16 @@
     return j.publicKey;
   }
 
+  // ព័ត៌មានវិនិច្ឆ័យ (បង្ហាញលើទូរស័ព្ទ ដើម្បីដឹងថាបានដំឡើងត្រឹមត្រូវឬអត់ ដោយមិនចាំបាច់ Console)
+  function diagInfo(endpoint) {
+    const standalone = !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+    let host = '';
+    try { host = new URL(endpoint).host; } catch (e) { /* ignore */ }
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    return { standalone, ios, host, permission: Notification.permission };
+  }
+  window.pushDiagnose = () => diagInfo('');
+
   window.subscribeEmployeePush = async function () {
     try {
       if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) {
@@ -42,7 +52,7 @@
         user_agent: String(navigator.userAgent).slice(0, 200) };
       let { error } = await supabaseClient.from('push_subscriptions').upsert(row, { onConflict: 'endpoint' });
       if (error) return { ok: false, error: 'រក្សាទុក subscription មិនបាន៖ ' + error.message };
-      return { ok: true };
+      return { ok: true, info: diagInfo(j.endpoint) };
     } catch (err) {
       // key ចាស់ខុសពី key បច្ចុប្បន្ន → លុប subscription ចាស់ហើយសាកល្បងម្តងទៀត
       if (err && /applicationServerKey|different/i.test(String(err.message))) {
