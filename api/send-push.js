@@ -73,13 +73,17 @@ module.exports = async (req, res) => {
 
   // ៤) ផ្ញើ
   const dead = [];
+  const results = [];          // សម្រាប់ debug: ម៉ាស៊ីន push + status (មិនបង្ហាញ endpoint ពេញ)
   let sent = 0, failed = 0;
+  const hostOf = u => { try { return new URL(u).host; } catch (e) { return '?'; } };
   await Promise.all(subs.map(async s => {
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86400, urgency: 'high' });
+      const r = await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86400, urgency: 'high' });
       sent++;
+      results.push({ id: s.id, host: hostOf(s.endpoint), ok: true, status: r && r.statusCode });
     } catch (err) {
       failed++;
+      results.push({ id: s.id, host: hostOf(s.endpoint), ok: false, status: err && err.statusCode, msg: clip(err && (err.body || err.message), 120) });
       if (err && (err.statusCode === 404 || err.statusCode === 410)) dead.push(s.id);   // subscription ផុតកំណត់ → លុប
     }
   }));
@@ -87,5 +91,7 @@ module.exports = async (req, res) => {
     await sb(`push_subscriptions?id=in.(${dead.map(encodeURIComponent).join(',')})`, { method: 'DELETE' }, SUPABASE_SERVICE_ROLE_KEY).catch(() => {});
   }
   const withSub = new Set(subs.map(s => s.employee_id));
-  return res.status(200).json({ sent, failed, removed: dead.length, recipients: ids.length, noSubscription: ids.filter(i => !withSub.has(i)).length });
+  const out = { sent, failed, removed: dead.length, recipients: ids.length, noSubscription: ids.filter(i => !withSub.has(i)).length };
+  if (b.debug === true) out.results = results;          // បន្ថែម "debug": true ក្នុង body ដើម្បីមើលលម្អិតតាមឧបករណ៍
+  return res.status(200).json(out);
 };
