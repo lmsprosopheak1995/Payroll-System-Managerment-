@@ -599,14 +599,14 @@ function computeWorkMinutes(checkin, checkout, breakOut, breakIn, shift) {
   if (rawOut === null) {
     const boEarly = timeToMinutes(breakOut);
     if (boEarly === null) return { normalMinutes: 0, otMinutes: 0, rawIn, shiftTotal };
-    const mIn = rawIn <= shift.start + SHIFT.graceMinutes ? shift.start : rawIn;
-    const mOut = boEarly >= shift.breakOut - SHIFT.outGraceMinutes ? shift.breakOut : boEarly;
+    const mIn = rawIn <= lateStartMinutes(shift) ? shift.start : Math.max(rawIn, shift.start);
+    const mOut = Math.min(boEarly, shift.breakOut);
     return { normalMinutes: Math.max(0, mOut - mIn), otMinutes: 0, rawIn, shiftTotal };
   }
   if (rawOut < rawIn) rawOut += 24 * 60;
 
   // ព្រឹក៖ ស្កេនចូលមុនម៉ោងចូល → តម្រឹមមកម៉ោងចូល; ចេញសម្រាកក្រោយម៉ោងកំណត់ → គិតត្រឹមម៉ោងកំណត់
-  const morningIn = rawIn <= shift.start + SHIFT.graceMinutes ? shift.start : Math.max(rawIn, shift.start);
+  const morningIn = rawIn <= lateStartMinutes(shift) ? shift.start : Math.max(rawIn, shift.start);
   let morningOut = shift.breakOut;
   const bo = timeToMinutes(breakOut);
   if (bo !== null && bo < morningOut - SHIFT.outGraceMinutes) morningOut = bo;
@@ -616,7 +616,7 @@ function computeWorkMinutes(checkin, checkout, breakOut, breakIn, shift) {
   const bi = timeToMinutes(breakIn);
   if (bi !== null && bi > afternoonIn + SHIFT.graceMinutes) afternoonIn = bi;
   afternoonIn = Math.max(afternoonIn, rawIn);
-  const afternoonOut = rawOut >= shift.end - SHIFT.outGraceMinutes ? Math.min(Math.max(rawOut, shift.end), shift.end) : rawOut;
+  const afternoonOut = Math.min(rawOut, shift.end);
 
   const morningMinutes = Math.max(0, Math.min(morningOut, rawOut) - morningIn);
   const afternoonMinutes = Math.max(0, afternoonOut - afternoonIn);
@@ -774,6 +774,37 @@ async function removeHoliday(date) {
   renderHolidayBox(); renderAttendanceTab(); renderDeductTab();
 }
 
+// ---- អនុគ្រោះ យឺត + ចេញមុន សរុបក្នុងមួយខែ (លំនាំដើម 16 នាទី) ----
+// នាទីយឺត/ចេញមុន ក្នុងថ្ងៃមួយ (មិនរាប់ពេលមានច្បាប់)
+function dayShortMinutes(emp, date) {
+  const rec = attendance[date] && attendance[date][emp.id];
+  if (!rec || rec.status !== 'present' || !rec.checkin || !(rec.checkout || rec.breakOut)) return 0;
+  const sh = getEmpShift(emp.id);
+  const pl = partialLeaveInfo(emp.id, date);
+  const inMin = timeToMinutes(rec.checkin);
+  if (inMin === null) return 0;
+  let short = 0;
+  if (!(pl.am || pl.hourly)) short += Math.max(0, inMin - lateStartMinutes(sh));
+  if (!(pl.pm || pl.hourly)) {
+    // មានម៉ោងចេញ៖ ធៀបនឹងម៉ោងចេញវេន; មិនទាន់មាន៖ ធៀបនឹងម៉ោងចេញព្រឹក
+    let out = timeToMinutes(rec.checkout || rec.breakOut);
+    const end = rec.checkout ? sh.end : sh.breakOut;
+    if (out !== null) {
+      if (out < inMin) out += 24 * 60;
+      short += Math.max(0, end - out);
+    }
+  }
+  return short;
+}
+// នាទីដែលត្រូវលើកលែងសម្រាប់ថ្ងៃនេះ (ប្រើកូតាតាមលំដាប់កាលបរិច្ឆេទ)
+function waivedMinutes(emp, date) {
+  const short = dayShortMinutes(emp, date);
+  if (!short) return 0;
+  const used = daysInMonth(date.slice(0, 7)).filter(d => d < date)
+    .reduce((sum, d) => sum + dayShortMinutes(emp, d), 0);
+  return Math.min(short, Math.max(0, deductRules.graceMinutes - used));
+}
+
 function computeRow(emp, record, date) {
   const salary = parseFloat(emp.salary) || 0;
   const dailyRate = settings.workDaysPerMonth > 0 ? salary / settings.workDaysPerMonth : 0;
@@ -789,10 +820,11 @@ function computeRow(emp, record, date) {
   if (status === 'present' && checkin && (checkout || breakOut)) {
     const sh = getEmpShift(emp.id);
     const w = computeWorkMinutes(checkin, checkout, breakOut, breakIn, sh);
-    normalHours = w.normalMinutes / 60;
+    const normalMin = Math.min(w.shiftTotal, w.normalMinutes + waivedMinutes(emp, date));
+    normalHours = normalMin / 60;
     otHours = w.otMinutes / 60;
-    fullDay = w.shiftTotal > 0 && w.normalMinutes >= w.shiftTotal;
-    if (w.rawIn > lateStartMinutes(sh)) late = true; // ស្កេនចូលក្រោយម៉ោង = យឺត (ទោះគិតម៉ោងគ្រប់ក្នុងការអនុគ្រោះ 10 នាទី)
+    fullDay = w.shiftTotal > 0 && normalMin >= w.shiftTotal;
+    if (w.rawIn > lateStartMinutes(sh)) late = true; // ស្កេនចូលក្រោយម៉ោង = យឺត (ទោះគិតម៉ោងគ្រប់ក្នុងការអនុគ្រោះប្រចាំខែ)
   }
 
   const round4 = n => Math.round(n * 10000) / 10000;
@@ -3042,7 +3074,7 @@ function calcDeductionRow(emp, month) {
       const outMin = timeToMinutes(rec.checkout);
       if (outMin !== null && (inMin === null || outMin > inMin)) {
         const em = shift.end - outMin;
-        if (em > SHIFT.outGraceMinutes && !(pl.pm || pl.hourly)) { earlyDays++; earlyMinutes += em; flagged = true; lateDates.push(`${date.slice(8)} (ចេញមុន ${em}′)`); }
+        if (em > 0 && !(pl.pm || pl.hourly)) { earlyDays++; earlyMinutes += em; flagged = true; lateDates.push(`${date.slice(8)} (ចេញមុន ${em}′)`); }
       }
       if (flagged) violDays++;
     } else if (rec.status === 'leave') {

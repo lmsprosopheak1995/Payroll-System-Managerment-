@@ -518,9 +518,11 @@ function leaveWeightDays(req) {
 }
 // ម៉ោងច្បាប់មិនពេញថ្ងៃ (បង់ប្រាក់) តាមថ្ងៃ សម្រាប់គណនាប្រាក់ខែប៉ាន់ស្មាន
 let partialLeaveByDate = {};
+let partialFlagsByDate = {}; // { date: { am, pm, hourly } }
 let leaveTypeByDate = {};   // ប្រភេទច្បាប់តាមថ្ងៃ (annual / paid / ...) សម្រាប់បង្ហាញឈ្មោះស្ថានភាពដូច Admin
 async function loadMyPartialLeaves() {
   partialLeaveByDate = {};
+  partialFlagsByDate = {};
   leaveTypeByDate = {};
   const session = getSession();
   if (!session) return;
@@ -531,7 +533,12 @@ async function loadMyPartialLeaves() {
   (data || []).forEach(r => {
     datesInRange(r.start_date, r.end_date).forEach(dt => { leaveTypeByDate[dt] = r.leave_type; });
     const u = leaveUnitOf(r);
-    if (u.unit === 'day' || r.leave_type === 'unpaid') return;
+    if (u.unit === 'day') return;
+    datesInRange(r.start_date, r.end_date).forEach(dt => {
+      const f = partialFlagsByDate[dt] || (partialFlagsByDate[dt] = {});
+      if (u.unit === 'half') f[u.period === 'pm' ? 'pm' : 'am'] = true; else f.hourly = true;
+    });
+    if (r.leave_type === 'unpaid') return;
     const h = u.unit === 'half' ? std / 2 : Math.min(u.hours, std);
     datesInRange(r.start_date, r.end_date).forEach(dt => { partialLeaveByDate[dt] = (partialLeaveByDate[dt] || 0) + h; }); // ដូច admin៖ រាប់គ្រប់ថ្ងៃក្នុងចន្លោះ
   });
@@ -647,14 +654,14 @@ function computeWorkMinutes(checkin, checkout, breakOut, breakIn, shift) {
   if (rawOut === null) {
     const boEarly = timeToMinutes(breakOut);
     if (boEarly === null) return { normalMinutes: 0, otMinutes: 0, rawIn, shiftTotal };
-    const mIn = rawIn <= shift.start + SHIFT.graceMinutes ? shift.start : rawIn;
-    const mOut = boEarly >= shift.breakOut - SHIFT.outGraceMinutes ? shift.breakOut : boEarly;
+    const mIn = rawIn <= lateStartMinutes(shift) ? shift.start : Math.max(rawIn, shift.start);
+    const mOut = Math.min(boEarly, shift.breakOut);
     return { normalMinutes: Math.max(0, mOut - mIn), otMinutes: 0, rawIn, shiftTotal };
   }
   if (rawOut < rawIn) rawOut += 24 * 60;
 
   // ព្រឹក៖ ស្កេនចូលមុនម៉ោងចូល → តម្រឹមមកម៉ោងចូល; ចេញសម្រាកក្រោយម៉ោងកំណត់ → គិតត្រឹមម៉ោងកំណត់
-  const morningIn = rawIn <= shift.start + SHIFT.graceMinutes ? shift.start : Math.max(rawIn, shift.start);
+  const morningIn = rawIn <= lateStartMinutes(shift) ? shift.start : Math.max(rawIn, shift.start);
   let morningOut = shift.breakOut;
   const bo = timeToMinutes(breakOut);
   if (bo !== null && bo < morningOut - SHIFT.outGraceMinutes) morningOut = bo;
@@ -664,7 +671,7 @@ function computeWorkMinutes(checkin, checkout, breakOut, breakIn, shift) {
   const bi = timeToMinutes(breakIn);
   if (bi !== null && bi > afternoonIn + SHIFT.graceMinutes) afternoonIn = bi;
   afternoonIn = Math.max(afternoonIn, rawIn);
-  const afternoonOut = rawOut >= shift.end - SHIFT.outGraceMinutes ? Math.min(Math.max(rawOut, shift.end), shift.end) : rawOut;
+  const afternoonOut = Math.min(rawOut, shift.end);
 
   const morningMinutes = Math.max(0, Math.min(morningOut, rawOut) - morningIn);
   const afternoonMinutes = Math.max(0, afternoonOut - afternoonIn);
@@ -715,7 +722,36 @@ async function loadHolidays() {
   (data || []).forEach(h => { holidays[h.date] = h.name || ''; });
 }
 
-function computeRow(salary, record, date) {
+// ---- អនុគ្រោះ យឺត + ចេញមុន សរុបក្នុងមួយខែ (ដូច Admin) ----
+const MONTHLY_GRACE_MINUTES = 16;
+function dayShortMinutes(rec, date) {
+  if (!rec || rec.status !== 'present' || !rec.checkin || !(rec.checkout || rec.breakOut)) return 0;
+  const sh = getEmpShift();
+  const pl = partialFlagsByDate[date] || {};
+  const inMin = timeToMinutes(rec.checkin);
+  if (inMin === null) return 0;
+  let short = 0;
+  if (!(pl.am || pl.hourly)) short += Math.max(0, inMin - lateStartMinutes(sh));
+  if (!(pl.pm || pl.hourly)) {
+    let out = timeToMinutes(rec.checkout || rec.breakOut);
+    const end = rec.checkout ? sh.end : sh.breakOut;
+    if (out !== null) {
+      if (out < inMin) out += 24 * 60;
+      short += Math.max(0, end - out);
+    }
+  }
+  return short;
+}
+function waivedMinutes(dayMap, date) {
+  if (!dayMap) return 0;
+  const short = dayShortMinutes(dayMap[date], date);
+  if (!short) return 0;
+  const used = Object.keys(dayMap).filter(d => d.slice(0, 7) === date.slice(0, 7) && d < date)
+    .reduce((sum, d) => sum + dayShortMinutes(dayMap[d], d), 0);
+  return Math.min(short, Math.max(0, MONTHLY_GRACE_MINUTES - used));
+}
+
+function computeRow(salary, record, date, dayMap) {
   const dailyRate = settings.workDaysPerMonth > 0 ? salary / settings.workDaysPerMonth : 0;
   const hourlyRate = settings.standardHours > 0 ? dailyRate / settings.standardHours : 0;
   const status = record?.status || '';
@@ -728,10 +764,11 @@ function computeRow(salary, record, date) {
   if (status === 'present' && checkin && (checkout || breakOut)) {
     const sh = getEmpShift();
     const w = computeWorkMinutes(checkin, checkout, breakOut, breakIn, sh);
-    normalHours = w.normalMinutes / 60;
+    const normalMin = Math.min(w.shiftTotal, w.normalMinutes + waivedMinutes(dayMap, date));
+    normalHours = normalMin / 60;
     otHours = w.otMinutes / 60;
-    fullDay = w.shiftTotal > 0 && w.normalMinutes >= w.shiftTotal;
-    if (w.rawIn > lateStartMinutes(sh)) late = true; // ស្កេនចូលក្រោយម៉ោង = យឺត (ទោះគិតម៉ោងគ្រប់ក្នុងការអនុគ្រោះ 10 នាទី)
+    fullDay = w.shiftTotal > 0 && normalMin >= w.shiftTotal;
+    if (w.rawIn > lateStartMinutes(sh)) late = true; // ស្កេនចូលក្រោយម៉ោង = យឺត (ទោះគិតម៉ោងគ្រប់ក្នុងការអនុគ្រោះប្រចាំខែ)
   }
 
   const round4 = n => Math.round(n * 10000) / 10000;
@@ -1876,7 +1913,7 @@ async function renderAttendanceTabEmp() {
   const rowsAdj = [];
 
   tbody.innerHTML = dates.map(date => {
-    const r = computeRow(salary, dayMap[date], date);
+    const r = computeRow(salary, dayMap[date], date, dayMap);
     rowsAdj.push({ date, r });
     totals.total += r.total;
     totals.riel += r.riel;
@@ -2079,7 +2116,7 @@ async function summarizeMonth(month) {
   let t = { doubleDays: 0, workDays: 0, leaveDays: 0, absentDays: 0, lateDays: 0, normalHours: 0, otHours: 0, normalPay: 0, otPay: 0, workPay: 0, leavePay: 0, foodPay: 0, foodOtPay: 0, total: 0, riel: 0 };
   const rowsAdj = [];
   dates.forEach(date => {
-    const r = computeRow(salary, dayMap[date], date);
+    const r = computeRow(salary, dayMap[date], date, dayMap);
     rowsAdj.push({ date, r });
     if (r.status === 'present') t.workDays++;
     if (r.status === 'present' && r.mult > 1) t.doubleDays++;
