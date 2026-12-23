@@ -1824,9 +1824,22 @@ function renderPayrollHistory() {
       <td>−$${fmtUSD2(t.deductionsUSD)}</td>
       <td><strong>$${fmtUSD2(t.net)}</strong></td>
       <td>${fmtRiel(netRielRounded(t))} ៛</td>
+      <td><label style="white-space:nowrap"><input type="checkbox" class="ph-gross" value="${(t.total || 0) + (t.benefitsUSD || 0)}" onchange="sumPayHistoryGross()"> <strong>$${fmtUSD2((t.total || 0) + (t.benefitsUSD || 0))}</strong></label></td>
       <td><button class="secondary" onclick="adminPrintPayslipMonth('${emp.id}','${month}')">🖨 Payslip</button> <button class="secondary" onclick="adminPdfPayslipMonth('${emp.id}','${month}',this)">⬇ PDF</button></td>
     </tr>`;
   }).join('');
+  sumPayHistoryGross();
+}
+
+// បូកប្រាក់សរុបមុនកាត់ នៃខែដែលបានធីក រួចគណនា 5%
+function sumPayHistoryGross() {
+  const out = document.getElementById('payHistorySum');
+  if (!out) return;
+  const picked = [...document.querySelectorAll('.ph-gross:checked')];
+  const sum = picked.reduce((s, c) => s + Number(c.value), 0);
+  out.textContent = picked.length
+    ? `ជ្រើស ${picked.length} ខែ · សរុបមុនកាត់ $${fmtUSD2(sum)} × 5% = $${fmtUSD2(sum * 0.05)}`
+    : 'ធីកខែដែលចង់បូក ដើម្បីគណនា 5%';
 }
 
 function adminPrintPayslipMonth(empId, month) {
