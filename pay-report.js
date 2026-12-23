@@ -12,6 +12,8 @@
 
   // ថ្ងៃបើកលើកទី២៖ ១០ ខែបន្ទាប់ — បើជាសៅរ៍/អាទិត្យ/ថ្ងៃបុណ្យ ថយក្រោយទៅថ្ងៃធ្វើការមុនគេ (ដូចលើកទី១)
   function secondPayDateOf(month) {
+    const set = window.paySchedule?.date(month, 2);
+    if (set) return set;
     const [y, m] = month.split('-').map(Number);
     const isOff = dt => dt.getDay() === 0 || dt.getDay() === 6 ||
       (typeof holidays !== 'undefined' && holidays[ymd(dt)] !== undefined && !isSwapHoliday(ymd(dt)));
@@ -49,7 +51,7 @@
       else if (mode === '2') rows = rows.filter(r => r.pay2 > 0);
       else rows = rows.filter(r => r.pay1 > 0 || r.pay2 > 0);
     }
-    const d1 = rows.length ? rows[0].adv.dueDate : advanceDateOf(month);
+    const d1 = window.paySchedule?.date(month, 1) || (rows.length ? rows[0].adv.dueDate : advanceDateOf(month));
     const d2 = secondPayDateOf(month);
     const showKhr = getPayMode() !== 'usd';
     const endDay = advRules.endDay;

@@ -29,7 +29,7 @@
   function dueItems() {
     const today = todayStr(), cur = today.slice(0, 7), prev = prevMonth(cur), items = [];
     if (typeof advanceDateOf === 'function') {
-      const d1 = advanceDateOf(cur), left = diffDays(today, d1);
+      const d1 = window.paySchedule?.date(cur, 1) || advanceDateOf(cur), left = diffDays(today, d1);
       if (left <= 3 && left >= -2) items.push({ key: `${cur}:p1`, label: `ប្រាក់ខែទី១ (បុរេប្រទាន) ខែ ${cur}`, date: d1, left, month: cur, which: 1 });
     }
     if (typeof payReportSecondDate === 'function') {

@@ -65,10 +65,23 @@ module.exports = async (req, res) => {
   const roll = iso => { const d = new Date(iso + 'T00:00:00Z'); for (let i = 0; i < 14 && isOff(d.toISOString().slice(0, 10)); i++) d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
   const p1 = roll(`${cur}-25`), p2 = roll(`${cur}-10`);
 
-  const kind = force === 'advance' || force === 'final' ? force : (today === p1 ? 'advance' : today === p2 ? 'final' : null);
+  // ---- កាលវិភាគដែល admin កំណត់ (app_kv) ----
+  const sch = await sb('app_kv?select=value&key=eq.pay_schedule_v1', { method: 'GET' }, SERVICE);
+  if (!sch.ok) return res.status(502).json({ error: 'load_schedule_failed' });
+  let plan = ((await sch.json())[0] || {}).value || {};
+  if (typeof plan === 'string') plan = JSON.parse(plan);
+  const nowHM = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(11, 16);
+  const next = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 1)).toISOString().slice(0, 7);
+  let due = null;
+  for (const m of [prev, cur]) for (const w of [1, 2]) {
+    const s = (plan[m] && plan[m][w]) || {};
+    const date = s.date || roll(w === 1 ? `${m}-25` : `${next(m)}-10`);
+    if (date === today && nowHM >= (s.time || '08:00')) due = { kind: w === 1 ? 'advance' : 'final', month: m };
+  }
+  const kind = force === 'advance' || force === 'final' ? force : (due && due.kind);
   if (!kind) return res.status(200).json({ ok: true, today, p1, p2, action: 'none' });
 
-  const month = kind === 'advance' ? cur : prev;
+  const month = !force && due ? due.month : (kind === 'advance' ? cur : prev);
   const label = kind === 'advance' ? 'ប្រាក់ខែទី១ (បុរេប្រទាន)' : 'ប្រាក់ខែទី២';
   const title = `📅 ថ្ងៃនេះជាថ្ងៃបើក${label} ខែ ${month} (${dmy(today)})`;
   const body = kind === 'advance'
@@ -84,18 +97,15 @@ module.exports = async (req, res) => {
 
   if (dry) return res.status(200).json({ ok: true, dry: true, today, p1, p2, kind, title, recipients: ids.length });
 
-  // ---- ការពារស្ទួន (មិនកំណត់ពេល test ជាមួយ only) ----
+  // ---- ការពារស្ទួន៖ key តែមួយក្នុង app_kv (ហៅរៀងរាល់ 15 នាទីក៏ផ្ញើតែម្តង) ----
   if (!only) {
-    const ex = await sb(`announcements?select=id&target_type=eq.all&title=eq.${encodeURIComponent(title)}&limit=1`, { method: 'GET' }, SERVICE);
-    if (ex.ok && (await ex.json()).length) return res.status(200).json({ ok: true, today, kind, action: 'already_sent' });
+    const mark = await sb('app_kv', { method: 'POST', body: JSON.stringify({ key: `pay_push_sent_${month}_${kind}`, value: { at: today } }) }, SERVICE);
+    if (mark.status === 409) return res.status(200).json({ ok: true, today, kind, action: 'already_sent' });
+    if (!mark.ok) return res.status(502).json({ error: 'mark_sent_failed' });
   }
 
   // ---- កត់ដំណឹងក្នុងកម្មវិធី ----
-  if (!only) {
-    await sb('announcements', { method: 'POST', body: JSON.stringify({ title, body, target_type: 'all', target_value: '' }) }, SERVICE).catch(() => {});
-  } else {
-    await sb('announcements', { method: 'POST', body: JSON.stringify({ title, body, target_type: 'employee', target_value: only }) }, SERVICE).catch(() => {});
-  }
+  await sb('announcements', { method: 'POST', body: JSON.stringify({ title, body, target_type: only ? 'employee' : 'all', target_value: only }) }, SERVICE).catch(() => {});
 
   // ---- ផ្ញើ Push ----
   const sr = await sb('push_subscriptions?select=id,employee_id,endpoint,p256dh,auth', { method: 'GET' }, SERVICE);
