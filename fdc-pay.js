@@ -193,10 +193,61 @@
     </td></tr>`;
   }
 
+  // ---------- តារាងទូទាត់ចុងកិច្ចសន្យា៖ បន្ត / បញ្ចប់ពិត ----------
+  // ថ្ងៃច្បាប់នៅសល់គិតត្រឹមថ្ងៃបញ្ចប់ (ខែពេញក្នុងឆ្នាំនោះ)
+  function finalLeave(emp, end) {
+    const year = +end.slice(0, 4), jan = `${year}-01-01`;
+    const from = emp.startDate && emp.startDate > jan ? emp.startDate : jan;
+    const months = Math.max(0, Math.floor((diffDays(from, end) + 1) / 30.4));
+    const days = Math.max(0, Math.round((lbRules.annualQuotaDays * months / 12 - usedLeaveDays(emp.id, year, 'annual')) * 100) / 100);
+    const per = settings.workDaysPerMonth > 0 ? (Number(emp.salary) || 0) / settings.workDaysPerMonth : 0;
+    const done = payrollItems.find(p => p.id === leaveCashItemId(emp.id, year));   // បើកជំនួសរួចហើយ
+    return { days, amount: Math.max(0, days * per - (done ? done.amount : 0)) };
+  }
+
+  function renderFinal() {
+    const tab = $('fdcTab'), pick = $('fdcRepMonth');
+    if (!tab || !pick) return;
+    let box = $('fdcFinal');
+    if (!box) {
+      tab.insertAdjacentHTML('beforeend', '<div class="portal-card" id="fdcFinal" style="padding:14px;margin-top:14px"></div>');
+      box = $('fdcFinal');
+      pick.addEventListener('change', renderFinal);
+    }
+    const month = pick.value;
+    const due = contracts.filter(c => (c.end_date || '').slice(0, 7) === month);
+    const table = (title, status) => {
+      const ended = status === 'end';
+      let sum = 0;
+      const body = due.filter(c => (c.renew_status || '') === status).map(c => {
+        const emp = employees.find(e => e.id === c.employee_id);
+        const r = calcContract(c);
+        if (!emp || r.error) return '';
+        const five = c.paid_at ? 0 : r.amount;
+        const lv = ended ? finalLeave(emp, c.end_date) : { days: 0, amount: 0 };
+        const last = r.lines[r.lines.length - 1];
+        sum += five + lv.amount;
+        return `<tr><td>${esc(emp.name)}</td><td>${esc(c.end_date)}</td>
+          <td>${c.paid_at ? '✓ ទូទាត់រួច' : money(five)}</td>
+          ${ended ? `<td>${lv.days} ថ្ងៃ · ${money(lv.amount)}</td><td>${last ? money(last.usd + last.ben) : '-'}</td>` : ''}
+          <td><b>${money(five + lv.amount)}</b></td></tr>`;
+      }).join('');
+      return `<h4 style="margin:12px 0 6px">${title}</h4><div class="table-wrap"><table>
+        <thead><tr><th>បុគ្គលិក</th><th>ថ្ងៃបញ្ចប់</th><th>ប្រាក់ ៥%</th>${ended ? '<th>ច្បាប់នៅសល់</th><th>ឈ្នួលខែចុងក្រោយ (បើកតាម Payroll)</th>' : ''}<th>ត្រូវទូទាត់</th></tr></thead>
+        <tbody>${body || `<tr><td colspan="${ended ? 6 : 4}">គ្មាន</td></tr>`}</tbody></table></div>
+        <p style="text-align:right;font-weight:700;margin:4px 0">សរុប ${money(sum)}</p>`;
+    };
+    const open = due.filter(c => !c.renew_status).length;
+    box.innerHTML = `<h3 style="margin:0">📋 ទូទាត់ចុងកិច្ចសន្យា ខែ ${esc(month)}</h3>
+      ${open ? `<p class="scan-hint" style="color:#f97316">⚠ មាន ${open} កិច្ចសន្យាមិនទាន់ជ្រើស «បន្ត/មិនបន្ត» ក្នុងតារាងខាងលើ</p>` : ''}
+      ${table('🔁 បន្តកិច្ចសន្យា', 'renew')}${table('⛔ កិច្ចសន្យាបញ្ចប់ពិត', 'end')}`;
+  }
+
   function render() {
     ensureRoot();
     const warn = $('fdcWarn'), list = $('fdcList'), empty = $('fdcEmpty');
     if (!list) return;
+    renderFinal();
     if (warn) { warn.style.display = missing ? '' : 'none'; warn.textContent = missing ? '⚠ មិនទាន់មានតារាង employee_contracts — សូមរត់ fdc-contracts.sql ក្នុង Supabase ជាមុន។' : ''; }
     if (empty) empty.style.display = (!missing && !contracts.length) ? '' : 'none';
     list.innerHTML = contracts.map(c => {
@@ -340,7 +391,7 @@
       render();
       return;
     }
-    c.renew_status = val || null;
+    c.renew_status = val || null; renderFinal();
   }
 
   // បើកផ្ទាំងព្រីនផ្ទាល់ខ្លួន (មិនពឹង openPrintWindow) — ពុម្ពអក្សរខ្មែរ + A4
