@@ -552,7 +552,14 @@
     const months = [0, 1, 2].map(i => shiftYm(today().slice(0, 7), -i)).filter(m => firstM && m >= firstM);
     const slips = !months.length ? '<span style="color:var(--text-muted);">មិនទាន់មាន Payslip (មិនទាន់មានទិន្នន័យស្កេន)</span>'
       : (typeof adminPrintPayslipMonth === 'function' || typeof adminPdfPayslipMonth === 'function')
-      ? months.map(m => `<div style="display:flex;gap:10px;align-items:center;margin:4px 0;"><b style="min-width:70px;">${m}</b>${slipBtns(m, true)}</div>`).join('')
+      ? '<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;">' + months.map(m => {
+        let net = '';
+        try { net = '$' + usd(summarizeEmpMonth(emp, m).net); } catch (e) { net = ''; }
+        const line = w => `<span style="display:block;height:4px;width:${w}%;background:#cbd5e1;border-radius:2px;margin:6px auto 0;"></span>`;
+        return `<div style="text-align:center;"><button type="button" data-pslip="${m}" title="មើល Payslip" style="width:110px;height:140px;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:8px;padding:8px;box-shadow:0 2px 6px rgba(0,0,0,.12);">
+          <span style="display:block;font-size:.7rem;font-weight:700;">PAYSLIP</span><span style="display:block;font-size:.8rem;">${m}</span>${line(85)}${line(70)}${line(80)}<span style="display:block;margin-top:12px;font-weight:700;color:#0d9488;">${net}</span></button>
+          <div style="margin-top:4px;"><button type="button" class="secondary" style="padding:1px 8px;" data-ppdf="${m}">⬇ PDF</button></div></div>`;
+      }).join('') + '</div>'
       : '<span style="color:var(--text-muted);">មិនមានមុខងារ Payslip</span>';
     const docRow = (label, val) => `<div style="display:flex;gap:10px;margin:4px 0;"><span style="min-width:170px;color:var(--text-muted);">${label}</span><b>${val}</b></div>`;
     return `
@@ -570,6 +577,7 @@
         ? `${esc(st.showId ? idCard : '•'.repeat(Math.max(idCard.length - 3, 0)) + idCard.slice(-3))} ${eyeBtn('data-reveal="1"', st.showId ? 'លាក់លេខ' : 'បង្ហាញលេខ', st.showId)}`
         : '<span style="color:var(--text-muted);font-weight:400;">មិនទាន់បញ្ចូល</span>')}
       ${docRow('រូបថតប្រវត្តិរូប', photo ? `មាន ${eyeBtn('data-viewphoto="1"', 'មើលរូបថត')}` : '<span style="color:var(--text-muted);font-weight:400;">មិនទាន់មាន</span>')}
+      <div data-empdocs="${esc(emp.id)}" style="display:flex;gap:14px;flex-wrap:wrap;margin:10px 0;"></div>
       <div style="margin-top:6px;color:var(--text-muted);font-size:0.8rem;">Payslip ៣ ខែចុងក្រោយ៖</div>
       ${slips}`;
   }
