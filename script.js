@@ -2469,7 +2469,7 @@ function renderTable() {
   let filtered = employees.filter(e => {
     const matchesSearch = !search || [e.name, e.position, e.username, e.dept, e.phone].some(v => (v || '').toLowerCase().includes(search));
     const matchesDept = !deptFilter || e.dept === deptFilter;
-    const matchesStatus = !statusFilter || e.status === statusFilter;
+    const matchesStatus = !statusFilter || (window.empStatus ? window.empStatus.match(e, statusFilter) : e.status === statusFilter);
     return matchesSearch && matchesDept && matchesStatus;
   });
 

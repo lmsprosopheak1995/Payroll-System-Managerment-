@@ -8,7 +8,12 @@
   const parse = v => (typeof v === 'string' ? JSON.parse(v) : v) || {};
 
   window.empStatus = {
-    label: e => (e.status === 'active' && data[e.id] ? TYPES[data[e.id].type] : ''),
+    label: e => TYPES[e.status] || (e.status === 'active' && data[e.id] ? TYPES[data[e.id].type] : ''),
+    // តម្រងក្នុងបញ្ជីបុគ្គលិក
+    match: (e, f) => {
+      const type = TYPES[e.status] ? e.status : (e.status === 'active' && data[e.id] ? data[e.id].type : '');
+      return TYPES[f] ? type === f : e.status === f && !type;
+    },
     // សម្រាប់ខែ 'YYYY-MM'
     during: (e, month) => (data[e.id] && data[e.id].since.slice(0, 7) <= month ? TYPES[data[e.id].type] : ''),
   };
@@ -124,6 +129,9 @@
       if (await run()) box.remove(); else q('esOk').disabled = false;
     };
   }
+
+  const filter = $('statusFilter');
+  Object.entries(TYPES).forEach(([v, t]) => filter.insertBefore(new Option(t, v), filter.querySelector('[value="inactive"]')));
 
   const sel = $('empStatus');
   if (!sel) return;
