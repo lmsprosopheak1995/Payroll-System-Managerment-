@@ -554,10 +554,10 @@
       : (typeof adminPrintPayslipMonth === 'function' || typeof adminPdfPayslipMonth === 'function')
       ? '<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;">' + months.map(m => {
         let net = '';
-        try { net = '$' + usd(summarizeEmpMonth(emp, m).net); } catch (e) { net = ''; }
+        try { const t = summarizeEmpMonth(emp, m); net = '$' + usd((t.total || 0) + (t.benefitsUSD || 0)); } catch (e) { net = ''; }
         const line = w => `<span style="display:block;height:4px;width:${w}%;background:#cbd5e1;border-radius:2px;margin:6px auto 0;"></span>`;
         return `<div style="text-align:center;"><button type="button" data-pslip="${m}" title="មើល Payslip" style="width:110px;height:140px;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:8px;padding:8px;box-shadow:0 2px 6px rgba(0,0,0,.12);">
-          <span style="display:block;font-size:.7rem;font-weight:700;">PAYSLIP</span><span style="display:block;font-size:.8rem;">${m}</span>${line(85)}${line(70)}${line(80)}<span style="display:block;margin-top:12px;font-weight:700;color:#0d9488;">${net}</span></button>
+          <span style="display:block;font-size:.7rem;font-weight:700;">PAYSLIP</span><span style="display:block;font-size:.8rem;">${m}</span>${line(85)}${line(70)}${line(80)}<span style="display:block;margin-top:8px;font-size:.62rem;color:#64748b;">សរុបមុនកាត់</span><span style="display:block;font-weight:700;color:#0d9488;">${net}</span></button>
           <div style="margin-top:4px;"><button type="button" class="secondary" style="padding:1px 8px;" data-ppdf="${m}">⬇ PDF</button></div></div>`;
       }).join('') + '</div>'
       : '<span style="color:var(--text-muted);">មិនមានមុខងារ Payslip</span>';
