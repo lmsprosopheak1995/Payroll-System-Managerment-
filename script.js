@@ -2497,7 +2497,7 @@ function renderTable() {
       <td>${e.salary !== '' && e.salary !== null && e.salary !== undefined ? '$' + fmtUSD(parseFloat(e.salary) || 0) : '-'}</td>
       <td>${escapeHtml(e.phone) || '-'}</td>
       <td>${e.startDate || '-'}</td>
-      <td><span class="badge ${e.status}">${e.status === 'active' ? 'កំពុងបម្រើការ' : 'ឈប់បម្រើការ'}</span></td>
+      <td><span class="badge ${window.empStatus?.label(e) ? 'pending' : e.status}">${window.empStatus?.label(e) || (e.status === 'active' ? 'កំពុងបម្រើការ' : 'ឈប់បម្រើការ')}</span></td>
       <td>
         <div class="row-actions">
           <button class="secondary" onclick="openEditModal('${e.id}')">✏️ កែ</button>

@@ -88,6 +88,8 @@
     const unpaid = unpaidLeaveDays(emp, month);
     const why = [];
     if (emp.status !== 'active') why.push('ឈប់ការងារ');
+    const away = window.empStatus?.during(emp, month);
+    if (away) why.push(away);
     if (emp.startDate && emp.startDate > dates[0]) why.push('ចូលធ្វើការកណ្តាលខែ');
     if (absent > 0) why.push(`អវត្តមាន ${num(absent)}`);
     if (unmarked > 0) why.push(`មិនទាន់កត់ ${unmarked} ថ្ងៃ`);
