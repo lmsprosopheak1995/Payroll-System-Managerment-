@@ -560,7 +560,7 @@
         ${avatar}
         <div><div style="font-size:1.25rem;font-weight:700;">${esc(emp.name)}</div>
           <div style="color:var(--text-muted);">${esc(emp.position)} · ${esc(emp.dept)}</div>
-          <div style="margin-top:6px;"><span class="badge ${emp.status === 'active' ? 'active' : 'inactive'}">${emp.status === 'active' ? 'កំពុងបម្រើការ' : 'ឈប់បម្រើការ'}</span></div></div>
+          <div style="margin-top:6px;"><span class="badge ${window.empStatus?.label(emp) ? 'pending' : emp.status === 'active' ? 'active' : 'inactive'}">${window.empStatus?.label(emp) || (emp.status === 'active' ? 'កំពុងបម្រើការ' : 'ឈប់បម្រើការ')}</span></div></div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px 18px;margin-bottom:16px;">
         ${fields.map(f => `<div><div style="font-size:0.75rem;color:var(--text-muted);">${f[0]}</div><div style="font-weight:600;">${esc(f[1])}</div></div>`).join('')}

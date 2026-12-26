@@ -172,9 +172,20 @@
   btn.removeEventListener('click', saveEmp);
   btn.addEventListener('click', () => window.saveEmployee());
 
+  // ជួរដែលកំហុសមុនបានរក្សាទុកប្រភេទសម្រាកក្នុង status → ត្រឡប់ជា active វិញ
+  async function heal() {
+    for (const e of employees.filter(x => TYPES[x.status])) {
+      const type = e.status;
+      await save(e.id, { type, since: (data[e.id] && data[e.id].since) || todayStr() });
+      if (!data[e.id]) continue;                       // កត់មិនបាន → កុំប្តូរ status
+      e.status = 'active';
+      if (!(await upsertEmployee(e))) e.status = type;
+    }
+  }
+
   const boot = () => {
     if (!sessionStorage.getItem('app_session_token') || !employees.length) return setTimeout(boot, 1500);
-    load().then(renderAll).catch(e => console.warn('emp-status:', e.message));
+    load().then(heal).then(renderAll).catch(e => console.warn('emp-status:', e.message));
   };
   boot();
 })();
