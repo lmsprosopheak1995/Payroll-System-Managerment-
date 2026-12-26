@@ -3602,6 +3602,7 @@ function renderMonthlyTab() {
       <td><strong>$${fmtUSD2(t.net)}</strong></td><td>${fmtNetByMode(t.net) || '-'}</td>
       <td title="ថ្ងៃទី១–${advRules.endDay}: ធ្វើការ ${adv.workedDays} / ត្រូវការ ${adv.requiredDays} · ទូទាត់ ${adv.dueDate}"><strong style="color:${adv.eligible ? '#16a34a' : '#9ca3af'};">$${fmtUSD2(adv.amount)}</strong><div style="font-size:0.68rem;color:var(--text-muted);">${adv.workedDays}/${adv.requiredDays} ថ្ងៃ${adv.eligible ? (adv.due ? ' · ដកហើយ' : ' · ដល់ ' + adv.dueDate.slice(8) ) : ''}</div></td>
       <td style="font-size:0.74rem;">${pcPayslipCell(e.id, month)}</td>
+      <td><strong>$${fmtUSD2(t.total + t.benefitsUSD)}</strong></td>
       <td style="font-size:0.72rem;color:#b45309;">${warns.join('<br>') || '<span style="color:#16a34a;">✓</span>'}</td>
       <td style="white-space:nowrap;">
         <button class="secondary" onclick="monthlyOpenEmployee('${e.id}')">📄 លម្អិត</button>
@@ -3617,6 +3618,7 @@ function renderMonthlyTab() {
     <div class="stat-card"><div class="num">$${fmtUSD2(g.total)}</div><div class="label">តាមវត្តមានសរុប</div></div>
     <div class="stat-card"><div class="num">+$${fmtUSD2(g.ben)}</div><div class="label">អត្ថប្រយោជន៍សរុប</div></div>
     <div class="stat-card"><div class="num">-$${fmtUSD2(g.ded)}</div><div class="label">ប្រាក់កាត់សរុប</div></div>
+    <div class="stat-card"><div class="num">$${fmtUSD2(g.total + g.ben)}</div><div class="label">សរុបមុនកាត់</div></div>
     <div class="stat-card"><div class="num">$${fmtUSD2(g.netR2)}</div><div class="label">ត្រូវបើកសរុប ($)</div></div>
     ${getPayMode() === 'usd' ? '' : `<div class="stat-card"><div class="num">${fmtNetByMode(g.netR2)}</div><div class="label">${payModeLabel('ត្រូវបើកសរុប')}</div></div>`}
     <div class="stat-card"><div class="num">$${fmtUSD2(g.adv)}</div><div class="label">ប្រាក់ខែទី១សរុប (ទី២៥)</div></div>
