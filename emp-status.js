@@ -159,6 +159,11 @@
     else if (data[empId]) await save(empId, null);
   };
 
+  // script.js ភ្ជាប់ប៊ូតុង «រក្សាទុក» ទៅអនុគមន៍ដើមផ្ទាល់ → ត្រូវប្តូរមកប្រើអនុគមន៍ថ្មី
+  const btn = $('saveBtn');
+  btn.removeEventListener('click', saveEmp);
+  btn.addEventListener('click', () => window.saveEmployee());
+
   const boot = () => {
     if (!sessionStorage.getItem('app_session_token') || !employees.length) return setTimeout(boot, 1500);
     load().then(renderAll).catch(e => console.warn('emp-status:', e.message));
