@@ -1139,14 +1139,16 @@ function updateLeaveTypeHint() {
 async function showMain() {
   const session = getSession();
   if (!session) { showLogin(); return; }
+  document.getElementById('portalLoading').style.display = 'none';
   document.getElementById('loginCard').style.display = 'none';
-  // បង្ហាញ «កំពុងផ្ទុក» រហូតដល់ទិន្នន័យរួចរាល់ (យូរបំផុត ៨ វិនាទី)
-  const loading = document.getElementById('portalLoading'), main = document.getElementById('mainCard');
-  loading.style.display = '';
-  main.style.display = 'none';
-  const reveal = () => { if (!getSession()) return; loading.style.display = 'none'; main.style.display = ''; };
-  const slow = setTimeout(reveal, 8000);
-  try {
+  document.getElementById('mainCard').style.display = '';
+  // បំពេញឈ្មោះ និងរូបភ្លាម ពីលើកមុន ដើម្បីកុំឲ្យលោតទទេ
+  let head = {};
+  try { head = JSON.parse(localStorage.getItem('emp_head_v1')) || {}; } catch (e) { head = {}; }
+  document.getElementById('homeName').textContent = session.name;
+  const av = document.getElementById('homeAvatar');
+  if (head.id === session.id && head.photo) av.innerHTML = `<img src="${escapeHtml(head.photo)}" alt="">`;
+  else av.textContent = Array.from(session.name || '?')[0];
   document.getElementById('empNameDisplay').textContent = session.name;
   await Promise.all([loadSettings(), loadEmployeeRecord(), loadHolidays(), loadMyShift()]);
   await loadMyPartialLeaves();
@@ -1160,10 +1162,6 @@ async function showMain() {
   await renderHistory();
   renderHome();
   switchEmpTab('home');
-  } finally {
-    clearTimeout(slow);
-    reveal();
-  }
 }
 
 // ==== វេនការងាររបស់បុគ្គលិក ====
@@ -1310,6 +1308,7 @@ function renderHome() {
   const e = currentEmployee;
   if (!e) return;
   document.getElementById('homeName').textContent = e.name;
+  try { localStorage.setItem('emp_head_v1', JSON.stringify({ id: e.id, photo: e.photo || '' })); } catch (err) { /* ពេញ → រំលង */ }
   document.getElementById('homeAvatar').innerHTML = e.photo ? `<img src="${e.photo}" alt="">` : escapeHtml(Array.from(e.name || '?')[0]);
   renderHomeBanner();
   startBannerAuto();
