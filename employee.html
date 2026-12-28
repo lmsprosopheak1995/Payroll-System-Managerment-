@@ -159,6 +159,21 @@
   .day-hl.hol { background:rgba(244,63,94,0.18); color:#fb7185; box-shadow:inset 0 0 0 1px rgba(244,63,94,0.45); }
 </style>
 <link rel="stylesheet" href="employee-modern.css">
+<!-- ពេល refresh (login រួច)៖ ដាក់ផ្ទៃងងឹតរហូតដល់ផ្ទាំងថ្មីរួចរាល់ ដើម្បីកុំឲ្យម៉ឺនុយចាស់លោត -->
+<style>html.eh-boot{background:#071524}html.eh-boot body{visibility:hidden}</style>
+<script>
+(function () {
+  try { if (!sessionStorage.getItem('emp_portal_session')) return; } catch (e) { return; }
+  var root = document.documentElement, obs;
+  var show = function () { root.classList.remove('eh-boot'); if (obs) obs.disconnect(); };
+  root.classList.add('eh-boot');
+  obs = new MutationObserver(function () {
+    if (document.getElementById('empHomeStyles') && document.getElementById('ehSlide')) requestAnimationFrame(show);
+  });
+  obs.observe(root, { childList: true, subtree: true });
+  setTimeout(show, 4000);   // មានបញ្ហា → បង្ហាញទំព័រជានិច្ច
+})();
+</script>
 </head>
 <body>
 <div class="portal">
