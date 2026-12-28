@@ -14,7 +14,7 @@
     #nyBg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
     #nyBg>.s{position:absolute;inset:0;opacity:0;transition:opacity 1.5s;background-size:cover;background-position:center}
     #nyBg>.s.on{opacity:1}
-    #nyBg p{position:absolute;left:0;right:0;bottom:8%;margin:0;padding:0 16px;text-align:center;color:#fff;font-size:clamp(1.1rem,4vw,2rem);font-weight:700;text-shadow:0 2px 10px #000}
+    #nyBg p{position:absolute;left:50%;bottom:24%;transform:translateX(-50%);width:max-content;max-width:92%;margin:0;padding:10px 26px;border-radius:999px;background:rgba(10,8,30,.55);border:1px solid rgba(255,209,102,.6);text-align:center;color:#fff;font-size:clamp(1.15rem,4vw,2rem);font-weight:700;text-shadow:0 2px 10px #000}
     #nyBg i{position:absolute;width:6px;height:6px;border-radius:50%;opacity:0;animation:nyPop 2.4s ease-out infinite;
       box-shadow:0 -40px #ffd166,28px -28px #ff6b6b,40px 0 #4cc9f0,28px 28px #c77dff,0 40px #80ed99,-28px 28px #ffd166,-40px 0 #ff6b6b,-28px -28px #4cc9f0}
     @keyframes nyPop{0%{transform:scale(0);opacity:1}70%{opacity:1}100%{transform:scale(2);opacity:0}}
