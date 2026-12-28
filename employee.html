@@ -1139,9 +1139,14 @@ function updateLeaveTypeHint() {
 async function showMain() {
   const session = getSession();
   if (!session) { showLogin(); return; }
-  document.getElementById('portalLoading').style.display = 'none';
   document.getElementById('loginCard').style.display = 'none';
-  document.getElementById('mainCard').style.display = '';
+  // បង្ហាញ «កំពុងផ្ទុក» រហូតដល់ទិន្នន័យរួចរាល់ (យូរបំផុត ៨ វិនាទី)
+  const loading = document.getElementById('portalLoading'), main = document.getElementById('mainCard');
+  loading.style.display = '';
+  main.style.display = 'none';
+  const reveal = () => { if (!getSession()) return; loading.style.display = 'none'; main.style.display = ''; };
+  const slow = setTimeout(reveal, 8000);
+  try {
   document.getElementById('empNameDisplay').textContent = session.name;
   await Promise.all([loadSettings(), loadEmployeeRecord(), loadHolidays(), loadMyShift()]);
   await loadMyPartialLeaves();
@@ -1155,6 +1160,10 @@ async function showMain() {
   await renderHistory();
   renderHome();
   switchEmpTab('home');
+  } finally {
+    clearTimeout(slow);
+    reveal();
+  }
 }
 
 // ==== វេនការងាររបស់បុគ្គលិក ====
