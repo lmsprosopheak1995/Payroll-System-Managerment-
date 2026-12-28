@@ -53,7 +53,9 @@
   const sync = () => {
     const gate = document.getElementById('adminGate');
     const pw = document.getElementById('loginPassword');
-    const show = gate ? getComputedStyle(gate).display !== 'none' : !!(pw && pw.offsetParent);
+    const seen = id => { const el = document.getElementById(id); return !!(el && el.getClientRects().length); };
+    // admin៖ បង្ហាញតែពេលឃើញប្រអប់ login ពិត ហើយកម្មវិធីមិនទាន់បើក
+    const show = gate ? seen('adminLoginCard') && !seen('mainContainer') : !!(pw && pw.offsetParent);
     box.style.display = show ? '' : 'none';
     document.body.classList.toggle('ny-on', show);
   };
