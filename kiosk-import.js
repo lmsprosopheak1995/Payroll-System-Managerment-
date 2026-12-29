@@ -1,6 +1,23 @@
 /* kiosk-import.js — បញ្ចូលការស្កេន offline ចូលវត្តមាន (admin ពិនិត្យមុន) */
 (function () {
   const KEY = 'kiosk_scans_v1';
+
+  // ដាច់ internet → បង្ហាញប៊ូតុងប្តូរទៅស្កេន offline
+  const net = () => {
+    let bar = document.getElementById('koBar');
+    if (navigator.onLine) { if (bar) bar.remove(); return; }
+    if (bar) return;
+    bar = document.createElement('div');
+    bar.id = 'koBar';
+    bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:100001;background:#b45309;color:#fff;border-radius:12px;padding:12px;text-align:center';
+    bar.innerHTML = '📴 គ្មាន internet · <a href="kiosk.html" style="color:#fff;font-weight:700">ប្តូរទៅស្កេន offline ➜</a>';
+    document.body.appendChild(bar);
+  };
+  window.addEventListener('offline', net);
+  window.addEventListener('online', net);
+  net();
+  // ទុក kiosk.html ក្នុងឧបករណ៍ជាមុន ដើម្បីបើកបានពេលដាច់ internet
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('kiosk-sw.js', { scope: './kiosk.html' }).catch(() => {});
   const tab = document.getElementById('settingTab');
   if (!tab) return;
   const NAMES = { checkin: 'ចូល', breakOut: 'ចេញសម្រាក', breakIn: 'ចូលវិញ', checkout: 'ចេញ' };
