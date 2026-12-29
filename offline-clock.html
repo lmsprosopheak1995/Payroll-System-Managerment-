@@ -1,0 +1,38 @@
+<!doctype html><html lang="km"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ស្កេន Offline បុគ្គលិក</title>
+<style>body{margin:0;font-family:system-ui,'Khmer OS Battambang',sans-serif;background:#071524;color:#fff;text-align:center;padding:14px}#cam{max-width:420px;margin:10px auto;border-radius:14px;overflow:hidden}#msg{font-size:1.6rem;font-weight:700;min-height:2.4em}ul{list-style:none;padding:0;max-width:420px;margin:auto}li{border-bottom:1px solid #ffffff22;padding:6px}button{font:inherit;padding:10px 18px;border-radius:10px;border:0;background:#0d9488;color:#fff}</style></head><body>
+<h2 style="margin:6px 0">ស្កេន Offline (រង់ចាំអនុម័ត)</h2><div id="who"></div><div id="clock" style="font-size:2rem"></div><div id="ready">⏳ កំពុងរៀបចំ...</div>
+<div id="cam"></div><button id="start">📷 ស្កេន QR កន្លែងធ្វើការ</button><div id="msg"></div><ul id="last"></ul>
+<p><a href="employee.html" style="color:#5eead4">ត្រឡប់ទៅកម្មវិធី (ផ្ញើពេលមាន internet)</a></p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+const KEY = 'offline_clock_v1', $ = id => document.getElementById(id);
+const json = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+const me = json('offline_me_v1', null);
+const hm = t => new Date(t).toLocaleTimeString('en-GB');
+function show() {
+  $('last').innerHTML = '';
+  json(KEY, []).filter(s => me && s.emp === me.id).slice(-6).reverse().forEach(s => { const li = document.createElement('li'); li.textContent = `⏳ ${new Date(s.at).toLocaleDateString('en-GB')} ${hm(s.at)} · រង់ចាំផ្ញើ`; $('last').appendChild(li); });
+}
+$('who').textContent = me ? me.name : '⚠ សូម login ក្នុងកម្មវិធីពេលមាន internet ជាមុន';
+$('start').disabled = !me;
+let cam;
+$('start').onclick = () => {
+  cam = cam || new Html5Qrcode('cam');
+  $('start').disabled = true;
+  cam.start({ facingMode: 'environment' }, { fps: 8, qrbox: 230 }, text => {
+    const now = Date.now(), q = json(KEY, []);
+    cam.stop().catch(() => {}); $('start').disabled = false;
+    if (q.some(s => s.emp === me.id && Math.abs(now - s.at) < 120000)) { $('msg').textContent = 'ទើបតែស្កេនរួច'; return; }
+    q.push({ emp: me.id, at: now, code: String(text).trim().slice(0, 200) });
+    try { localStorage.setItem(KEY, JSON.stringify(q)); } catch (e) { $('msg').textContent = '✕ រក្សាទុកមិនបាន'; return; }
+    $('msg').textContent = `⏳ បានកត់ ${hm(now)} · មិនទាន់អនុម័ត`;
+    show();
+  }).catch(e => { $('start').disabled = false; $('msg').textContent = 'បើកកាមេរ៉ាមិនបាន៖ ' + e; });
+};
+setInterval(() => { $('clock').textContent = hm(Date.now()); }, 500);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('offline-clock-sw.js', { scope: './offline-clock.html' })
+  .then(() => navigator.serviceWorker.getRegistration('./offline-clock.html')).then(() => caches.open('offline-clock-v1')).then(c => { const t = setInterval(() => c.match('./offline-clock.html').then(h => { if (h) { $('ready').textContent = '✅ រួចរាល់ប្រើ offline'; clearInterval(t); } }), 500); })
+  .catch(() => { $('ready').textContent = '⚠ មិនអាចប្រើ offline បានទេ'; });
+show();
+</script></body></html>
