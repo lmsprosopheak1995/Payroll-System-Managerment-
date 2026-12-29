@@ -883,7 +883,9 @@ async function doLogin() {
     if (/too_many_attempts/.test(r.error.message || '')) showLogin('ព្យាយាមខុសច្រើនដងពេក សូមរង់ចាំ ១៥ នាទី ហើយព្យាយាមម្តងទៀត');
     else showLogin('មានបញ្ហាក្នុងការចូលគណនី៖ ' + r.error.message);
     return;
-  } else if (!r.data || !r.data.ok) {
+  } else if (r.data && r.data.error === 'device') {
+      showLogin('ឧបករណ៍ថ្មី៖ សូមរង់ចាំ admin អនុញ្ញាត រួច login ម្តងទៀត'); return;
+    } else if (!r.data || !r.data.ok) {
     showLogin('អត្តលេខ ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ'); return;
   } else {
     sessionStorage.setItem(EMP_TOKEN_KEY, r.data.token);
@@ -2681,5 +2683,6 @@ if (LOGO_URL) {
 <script src="about-contact.js"></script>
 <script src="newyear.js"></script>
 <script src="maintenance.js"></script>
+<script src="device.js"></script>
 </body>
 </html>

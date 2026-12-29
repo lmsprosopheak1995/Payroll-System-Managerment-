@@ -73,6 +73,7 @@ async function createAdminSessionFor(pw, username) {
       if (/too_many_attempts/.test(r.error.message || '')) throw new Error('ព្យាយាមច្រើនពេក — សូមរង់ចាំ ១ នាទី');
       throw r.error;
     }
+    if (r.data && r.data.error === 'device') throw new Error('ឧបករណ៍ថ្មី៖ សូមរង់ចាំ admin អនុញ្ញាត រួច login ម្តងទៀត');
     if (!r.data || !r.data.ok) return false;
     setSessionToken(r.data.token);
     return true;
