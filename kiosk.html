@@ -1,0 +1,51 @@
+<!doctype html><html lang="km"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ស្កេនវត្តមាន Offline</title>
+<style>body{margin:0;font-family:system-ui,'Khmer OS Battambang',sans-serif;background:#071524;color:#fff;text-align:center;padding:14px}#cam{max-width:420px;margin:10px auto;border-radius:14px;overflow:hidden}#msg{font-size:1.6rem;font-weight:700;min-height:2.4em}ul{list-style:none;padding:0;max-width:420px;margin:auto}li{border-bottom:1px solid #ffffff22;padding:6px}button{font:inherit;padding:10px 18px;border-radius:10px;border:0;background:#0d9488;color:#fff}</style></head><body>
+<h2 style="margin:6px 0">ស្កេនកាតបុគ្គលិក</h2><div id="clock" style="font-size:2rem"></div><div id="ready">⏳ កំពុងរៀបចំ...</div>
+<div id="cam"></div><button id="start">📷 បើកកាមេរ៉ា</button><div id="msg"></div>
+<p>រង់ចាំផ្ញើ៖ <b id="count">0</b></p><ul id="last"></ul><button id="exp" style="background:#334155">⬇ ទាញយក file</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+const KEY = 'kiosk_scans_v1';
+const $ = id => document.getElementById(id);
+const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } };
+const hm = t => new Date(t).toLocaleTimeString('en-GB');
+function show() {
+  const q = read();
+  $('count').textContent = q.length;
+  $('last').innerHTML = '';
+  q.slice(-5).reverse().forEach(s => { const li = document.createElement('li'); li.textContent = `${s.code} · ${hm(s.at)}`; $('last').appendChild(li); });
+}
+function codeOf(text) {
+  let c = (text || '').trim();
+  if (/^https?:\/\//i.test(c)) { try { const u = new URL(c); c = u.searchParams.get('u') || u.searchParams.get('id') || ''; } catch (e) { c = ''; } }
+  return /^[\w.-]{2,60}$/.test(c) ? c : '';
+}
+function onScan(text) {
+  const code = codeOf(text);
+  if (!code) return;
+  const q = read(), now = Date.now();
+  if (q.some(s => s.code === code && Math.abs(now - s.at) < 60000)) return;
+  const back = q.length && now < q[q.length - 1].at - 60000;   // ម៉ោងឧបករណ៍ថយក្រោយ
+  q.push({ code, at: now, back: back || undefined });
+  try { localStorage.setItem(KEY, JSON.stringify(q)); } catch (e) { $('msg').textContent = '✕ កន្លែងផ្ទុកពេញ'; return; }
+  $('msg').textContent = `✓ ${code} · ${hm(now)}`;
+  if (navigator.vibrate) navigator.vibrate(150);
+  show();
+}
+$('start').onclick = () => new Html5Qrcode('cam').start({ facingMode: 'environment' }, { fps: 8, qrbox: 230 }, onScan)
+  .then(() => { $('start').style.display = 'none'; }).catch(e => { $('msg').textContent = 'បើកកាមេរ៉ាមិនបាន៖ ' + e; });
+$('exp').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(read())], { type: 'application/json' }));
+  a.download = `scans-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+};
+setInterval(() => { $('clock').textContent = hm(Date.now()); }, 500);
+window.addEventListener('storage', show);
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('kiosk-sw.js', { scope: './kiosk.html' })
+  .then(r => { const w = r.installing || r.waiting || r.active; const ok = () => { $('ready').textContent = '✅ រួចរាល់ប្រើ offline'; };
+    if (r.active) ok(); else w.addEventListener('statechange', () => { if (w.state === 'activated') ok(); }); })
+  .catch(() => { $('ready').textContent = '⚠ មិនអាចប្រើ offline បានទេ'; });
+show();
+</script></body></html>
