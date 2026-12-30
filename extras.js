@@ -15,15 +15,20 @@
     btn.title = 'ប្រវត្តិរបស់ខ្ញុំ និង Event';
     btn.style.cssText = 'position:fixed;right:14px;bottom:160px;z-index:9000;width:52px;height:52px;border-radius:50%;border:0;background:#0d9488;color:#fff;font-size:1.4rem;box-shadow:0 6px 18px rgba(0,0,0,.35);display:none';
     document.body.appendChild(btn);
-    // មានផ្ទាំងថ្មី → ដាក់ជាប៊ូតុងក្រោម «ដំណឹង / មតិកែលម្អ» កុំឲ្យបាំងរបារស្កេន
+    // មានផ្ទាំងថ្មី → ដាក់ក្នុងជួរប៊ូតុងខាងលើ ក្បែរ ⓘ
     const place = () => {
-      const fb = document.querySelector('.eh-glass[data-go="feedback"]');
-      if (fb && btn.dataset.docked !== '1') {
-        btn.dataset.docked = '1';
-        btn.className = fb.className;
-        btn.textContent = '📜 ប្រវត្តិរបស់ខ្ញុំ · Event';
-        btn.style.cssText = 'width:100%;margin-top:10px;justify-content:center';
-        fb.parentElement.after(btn);
+      const bell = $('ehBell');
+      if (bell) {
+        const row = bell.parentElement;
+        if (btn.parentElement !== row) {
+          btn.className = 'eh-ibtn';
+          btn.style.cssText = 'font-size:1.15rem';
+          row.appendChild(btn);
+          const css = document.createElement('style');   // ៥ ប៊ូតុង ត្រូវតូចបន្តិច កុំឲ្យបាំងឈ្មោះ
+          css.textContent = '@media (max-width:430px){.eh-ibtn{width:38px!important;min-width:38px!important;height:40px!important}}';
+          document.head.appendChild(css);
+          row.style.gap = '6px';
+        }
       }
       btn.style.display = me() ? '' : 'none';
     };
