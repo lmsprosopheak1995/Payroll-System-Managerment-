@@ -15,7 +15,19 @@
     btn.title = 'ប្រវត្តិរបស់ខ្ញុំ និង Event';
     btn.style.cssText = 'position:fixed;right:14px;bottom:160px;z-index:9000;width:52px;height:52px;border-radius:50%;border:0;background:#0d9488;color:#fff;font-size:1.4rem;box-shadow:0 6px 18px rgba(0,0,0,.35);display:none';
     document.body.appendChild(btn);
-    setInterval(() => { btn.style.display = me() ? '' : 'none'; }, 1000);
+    // មានផ្ទាំងថ្មី → ដាក់ជាប៊ូតុងក្រោម «ដំណឹង / មតិកែលម្អ» កុំឲ្យបាំងរបារស្កេន
+    const place = () => {
+      const fb = document.querySelector('.eh-glass[data-go="feedback"]');
+      if (fb && btn.dataset.docked !== '1') {
+        btn.dataset.docked = '1';
+        btn.className = fb.className;
+        btn.textContent = '📜 ប្រវត្តិរបស់ខ្ញុំ · Event';
+        btn.style.cssText = 'width:100%;margin-top:10px;justify-content:center';
+        fb.parentElement.after(btn);
+      }
+      btn.style.display = me() ? '' : 'none';
+    };
+    setInterval(place, 1000);
 
     async function history(id) {
       const mine = t => t.select('*').eq('employee_id', id);
